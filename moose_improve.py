@@ -329,6 +329,12 @@ def imports_nothing_new(node, root):
     return all((alias.asname or alias.name) in available for alias in node.names)
 
 
+def is_placeholder(function):
+    """The model marks functions it left alone with a bare pass, which would delete them."""
+    body = [node for node in function.body if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant))]
+    return all(isinstance(node, ast.Pass) for node in body)
+
+
 def functions_in_reply(reply, root):
     """Turn the model's code blocks into [(file, name, code)]."""
     changes = []
@@ -340,8 +346,8 @@ def functions_in_reply(reply, root):
         for node in tree.body:
             if isinstance(node, (ast.Import, ast.ImportFrom)) and not imports_nothing_new(node, root):
                 raise ValueError("new imports aren't allowed")
-            if not isinstance(node, ast.FunctionDef):
-                continue  # Example calls and the like. Only functions are ever applied.
+            if not isinstance(node, ast.FunctionDef) or is_placeholder(node):
+                continue  # Example calls and "no changes needed" stubs. Only real functions are applied.
             changes.append((*locate(root, node.name), ast.get_source_segment(textwrap.dedent(block), node)))
     return changes
 

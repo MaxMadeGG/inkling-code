@@ -192,6 +192,86 @@ class FailureSummary(unittest.TestCase):
         self.assertEqual(moose_improve.failure_summary(output), "FAIL: test_keeps_his_identity")
 
 
+class ChatUI(FakeUI):
+    def __init__(self, lines):
+        super().__init__()
+        self.lines = list(lines)
+        self.text = ""
+        self.finished = 0
+
+    def banner(self, facts):
+        pass
+
+    def read_line(self):
+        return self.lines.pop(0)
+
+    def begin(self):
+        pass
+
+    def on_text(self, chunk):
+        self.text += chunk
+
+    def on_tool(self, name, detail):
+        pass
+
+    def finish(self, learned):
+        self.finished += 1
+
+    def stopped(self):
+        pass
+
+
+class Chatting(unittest.TestCase):
+    """A code change that stops Moose chatting is thrown away, even if everything else still runs."""
+
+    def setUp(self):
+        for name, stand_in in (
+            ("plan_search", lambda history, text, rows: ""),
+            ("ollama_chat", lambda messages, on_text=None: on_text("A real reply.") or "A real reply."),
+        ):
+            self.addCleanup(setattr, moose, name, getattr(moose, name))
+            setattr(moose, name, stand_in)
+        self.memory = moose.Memory(Path(tempfile.mkdtemp()) / "memory.db")
+
+    def test_a_message_gets_a_reply(self):
+        ui = ChatUI(["hello", "/quit"])
+        moose.repl(self.memory, ui)
+        self.assertEqual(ui.text, "A real reply.")
+        self.assertEqual(ui.finished, 1)
+
+    def test_conversation_is_remembered_between_messages(self):
+        seen = []
+        original = moose.ollama_chat
+
+        def recording(messages, on_text=None):
+            seen.append(messages)
+            return original(messages, on_text)
+
+        moose.ollama_chat = recording
+        moose.repl(self.memory, ChatUI(["first message", "second message", "/quit"]))
+        self.assertIn("first message", json.dumps(seen[1]))
+
+    def test_saying_remember_saves_a_note(self):
+        ui = ChatUI(["remember that R3 is 10k", "/quit"])
+        moose.repl(self.memory, ui)
+        self.assertEqual(self.memory.recent()[0][2], "R3 is 10k")
+
+    def test_commands_and_chat_mix(self):
+        ui = ChatUI(["/notes", "hello", "/quit"])
+        moose.repl(self.memory, ui)
+        self.assertEqual(ui.text, "A real reply.")
+        self.assertTrue(ui.messages)
+
+    def test_real_terminal_view_shows_a_reply(self):
+        ui = moose_ui.ChatUI()
+        ui.output = Capture()
+        ui.spinner.start = lambda label: None
+        ui.begin()
+        ui.on_text("A real reply.")
+        ui.finish(0)
+        self.assertIn("A real reply.", ui.output.text)
+
+
 class Commands(unittest.TestCase):
     """A code change that breaks these commands is thrown away."""
 
@@ -385,6 +465,14 @@ class ImproveCodeFlow(unittest.TestCase):
         ui = FakeUI("y")
         self.assertFalse(self.improve(ui, reply="```python\ndef ask():\n    return 2\n```"))
         self.assertEqual(ui.asked, 0)
+
+    def test_placeholder_functions_are_not_applied(self):
+        (self.root / "moose_ui.py").write_text("def show():\n    return 1\n\n\ndef keep():\n    return 5\n", encoding="utf-8")
+        run_git(self.root, "add", "-A")
+        run_git(self.root, "commit", "-m", "more")
+        reply = "```python\ndef show():\n    return 2\n\n\ndef keep():\n    # no changes needed\n    pass\n```"
+        self.assertTrue(self.improve(FakeUI("y"), reply=reply))
+        self.assertIn("return 5", self.code())
 
     def test_only_functions_are_accepted(self):
         for code in ("import os\ndef show():\n    return 2", "LIMIT = 9", "class X:\n    pass"):
