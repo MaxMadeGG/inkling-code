@@ -392,6 +392,19 @@ class ImproveCodeFlow(unittest.TestCase):
             self.assertFalse(self.improve(ui, reply=f"```python\n{code}\n```"))
             self.assertEqual(ui.asked, 0)
 
+    def test_stray_lines_beside_a_function_are_not_applied(self):
+        reply = "```python\ndef show():\n    return 2\n\n\nshow()\nLIMIT = 9\n```"
+        self.assertTrue(self.improve(FakeUI("y"), reply=reply))
+        self.assertNotIn("LIMIT", self.code())
+
+    def test_broken_code_gets_one_retry(self):
+        replies = ["```python\ndef show(:\n```", "```python\ndef show():\n    return 2\n```"]
+        result = moose_improve.improve_code(
+            "show 2", FakeUI("y"), lambda messages: replies.pop(0), self.root, self.stub_run(True)
+        )
+        self.assertTrue(result)
+        self.assertEqual(replies, [])
+
     def test_repeated_imports_are_ignored_but_new_ones_are_not(self):
         (self.root / "moose.py").write_text("from datetime import date\n\n\ndef ask():\n    return 1\n", encoding="utf-8")
         repeated = "```python\nfrom datetime import date\n\n\ndef show():\n    return date.today()\n```"

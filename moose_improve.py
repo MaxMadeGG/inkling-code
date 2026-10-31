@@ -338,10 +338,10 @@ def functions_in_reply(reply, root):
         except SyntaxError as error:
             raise ValueError(f"not valid Python: {error}") from error
         for node in tree.body:
-            if isinstance(node, (ast.Import, ast.ImportFrom)) and imports_nothing_new(node, root):
-                continue
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and not imports_nothing_new(node, root):
+                raise ValueError("new imports aren't allowed")
             if not isinstance(node, ast.FunctionDef):
-                raise ValueError("the code may only contain functions")
+                continue  # Example calls and the like. Only functions are ever applied.
             changes.append((*locate(root, node.name), ast.get_source_segment(textwrap.dedent(block), node)))
     return changes
 
@@ -355,7 +355,11 @@ def propose_code(request, root, ollama_chat):
         "it in the same block. Don't write import statements, and use only what the code already "
         f"uses.\n\n```python\n{shown}\n```\n\nChange: {request}"
     )
-    return functions_in_reply(ollama_chat([{"role": "user", "content": prompt}]), root)
+    try:
+        return functions_in_reply(ollama_chat([{"role": "user", "content": prompt}]), root)
+    except ValueError as error:
+        retry = f"{prompt}\n\nYour last reply failed with: {error}. Write the complete function."
+        return functions_in_reply(ollama_chat([{"role": "user", "content": retry}]), root)
 
 
 def improve_code(request, ui, ollama_chat, root=ROOT, tests=run_tests):
