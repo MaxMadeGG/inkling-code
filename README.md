@@ -28,6 +28,8 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 | `/undo` | Take back the last `/improve` |
 | `/quit` | Leave |
 
+In the input box, the arrow keys, Home, End and Delete work. Up brings back earlier messages, Esc clears the box, and Ctrl+C clears it or, if it's empty, quits. `/help` closes on the next Enter.
+
 Memory is in `data/memory.db`. Back that file up to keep what Moose knows.
 
 ## How it works

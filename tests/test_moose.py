@@ -2,10 +2,12 @@
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -165,6 +167,9 @@ class FakeUI:
     def info(self, text):
         self.messages.append(text)
 
+    def panel(self, title, text):
+        self.messages.append(text)
+
     def working(self, label):
         pass
 
@@ -256,6 +261,16 @@ class Chatting(unittest.TestCase):
         moose.repl(self.memory, ui)
         self.assertEqual(self.memory.recent()[0][2], "R3 is 10k")
 
+    def test_losing_ollama_does_not_end_the_chat(self):
+        def unreachable(messages, on_text=None):
+            raise moose.urllib.error.URLError("refused")
+
+        moose.ollama_chat = unreachable
+        ui = ChatUI(["hello", "/quit"])
+        moose.repl(self.memory, ui)
+        self.assertIn("Ollama", " ".join(ui.messages))
+        self.assertEqual(ui.lines, [])
+
     def test_commands_and_chat_mix(self):
         ui = ChatUI(["/notes", "hello", "/quit"])
         moose.repl(self.memory, ui)
@@ -270,6 +285,164 @@ class Chatting(unittest.TestCase):
         ui.on_text("A real reply.")
         ui.finish(0)
         self.assertIn("A real reply.", ui.output.text)
+
+
+def plain(text):
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+
+
+class LineEditing(unittest.TestCase):
+    def typed(self, *keys, history=()):
+        edit = moose_ui.LineEdit(history)
+        for key in keys:
+            edit.press(key)
+        return edit
+
+    def test_typing_and_backspace(self):
+        self.assertEqual(self.typed("a", "b", "c", "backspace").text, "ab")
+        self.assertEqual(self.typed("backspace").text, "")
+
+    def test_moving_the_cursor(self):
+        self.assertEqual(self.typed("a", "c", "left", "b").text, "abc")
+        self.assertEqual(self.typed("a", "b", "home", "delete").text, "b")
+        self.assertEqual(self.typed("a", "home", "end", "b").text, "ab")
+
+    def test_accents_and_emoji_survive(self):
+        self.assertEqual(self.typed(*"café à").text, "café à")
+        self.assertEqual(self.typed("\ud83e", "\udd8c").text, "\U0001f98c")
+
+    def test_escape_clears(self):
+        self.assertEqual(self.typed("a", "escape").text, "")
+
+    def test_history(self):
+        history = ["first", "second"]
+        self.assertEqual(self.typed("up", history=history).text, "second")
+        self.assertEqual(self.typed("up", "up", history=history).text, "first")
+        self.assertEqual(self.typed("up", "up", "up", history=history).text, "first")
+        self.assertEqual(self.typed("up", "down", history=history).text, "")
+        self.assertEqual(self.typed("down", history=history).text, "")
+
+    def test_box_grows_with_the_text(self):
+        lines, row, column = self.typed(*"x" * 25).layout(16)
+        self.assertEqual([len(line) for line in lines], [10, 10, 5])
+        self.assertEqual((row, column), (2, 5))
+
+    def test_cursor_moves_to_a_new_line_when_one_fills_up(self):
+        lines, row, column = self.typed(*"x" * 10).layout(16)
+        self.assertEqual((len(lines), row, column), (2, 1, 0))
+
+
+class FakeKeyboard:
+    """Each key is (virtual_key, character), as the console reports them."""
+
+    def __init__(self, keys=()):
+        self.keys = list(keys)
+
+    def read(self):
+        return self.keys.pop(0)
+
+    def waiting(self):
+        return bool(self.keys)
+
+    @contextmanager
+    def raw(self):
+        yield
+
+
+UP, HOME, LEFT, ENTER = (0x26, "\0"), (0x24, "\0"), (0x25, "\0"), (0x0D, "\r")
+
+
+def letter(character):
+    return (0x41, character)
+
+
+class ReadingKeys(unittest.TestCase):
+    def read(self, keys):
+        self.addCleanup(setattr, moose_ui, "keyboard", moose_ui.keyboard)
+        moose_ui.keyboard = FakeKeyboard(keys)
+        found = []
+        while moose_ui.keyboard.keys:
+            found.append(moose_ui.read_key())
+        return found
+
+    def test_arrow_keys(self):
+        self.assertEqual(self.read([UP, LEFT, HOME]), ["up", "left", "home"])
+
+    def test_a_grave_is_a_letter_not_an_arrow(self):
+        self.assertEqual(self.read([letter("\xe0"), letter(" "), letter("b")]), ["\xe0", " ", "b"])
+
+    def test_pasted_line_breaks_become_spaces(self):
+        self.assertEqual(self.read([letter("a"), ENTER, letter("b"), ENTER]), ["a", " ", "b", "enter"])
+
+    def test_ctrl_c_and_escape(self):
+        self.assertEqual(self.read([(0x43, "\x03"), (0x1B, "\x1b")]), ["interrupt", "escape"])
+
+    def test_keys_with_no_character_are_ignored(self):
+        self.assertEqual(self.read([(0x10, "\0"), (0x01, "\x01")]), ["", ""])
+
+
+class InputBox(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, moose_ui, "read_key", moose_ui.read_key)
+        self.addCleanup(setattr, moose_ui, "keys_waiting", moose_ui.keys_waiting)
+        self.addCleanup(setattr, moose_ui, "keyboard", moose_ui.keyboard)
+        moose_ui.keyboard = FakeKeyboard()
+        self.addCleanup(setattr, moose_ui, "width", moose_ui.width)
+        moose_ui.keys_waiting = lambda: False
+        moose_ui.width = lambda: 40
+        self.ui = moose_ui.ChatUI()
+        self.ui.output = Capture()
+
+    def send(self, *keys):
+        queue = list(keys) + ["enter"]
+        moose_ui.read_key = lambda: queue.pop(0)
+        self.ui.output.text = ""
+        return self.ui.read_line()
+
+    def test_sends_the_typed_text(self):
+        self.assertEqual(self.send(*"hello"), "hello")
+        self.assertIn("> hello", plain(self.ui.output.text))
+
+    def test_keeps_history_between_lines(self):
+        self.send(*"hello")
+        self.assertEqual(self.send("up"), "hello")
+
+    def test_box_is_closed_after_sending(self):
+        self.send("a")
+        self.assertTrue(self.ui.output.text.rstrip().endswith(f"{moose_ui.ACCENT}>{moose_ui.RESET} {moose_ui.DIM}a{moose_ui.RESET}"))
+
+    def test_empty_enter_leaves_no_blank_line(self):
+        self.assertEqual(self.send(), "")
+        written = self.ui.output.text
+        self.assertTrue(written.startswith("\n"))
+        self.assertIn("\x1b[2A", written[written.rindex("commands"):])
+
+    def test_panel_is_erased_by_the_next_line(self):
+        self.send(*"/help")
+        self.ui.panel("Commands", "one\ntwo")
+        rows = 1 + 2 + 3
+        self.assertEqual(self.ui.transient, rows)
+        self.send(*"hi")
+        self.assertIn(f"\x1b[{1 + 1 + rows}A", self.ui.output.text)
+        self.assertEqual(self.ui.transient, 0)
+
+    def test_key_is_masked_when_shown(self):
+        self.send(*"/key tvly-secret")
+        sent = self.ui.output.text
+        self.assertNotIn("tvly-secret", plain(sent[sent.rindex("\x1b[J"):]))
+
+    def test_ctrl_c_clears_text_then_quits(self):
+        self.assertEqual(self.send("a", "interrupt", *"b"), "b")
+        with self.assertRaises(KeyboardInterrupt):
+            self.send("interrupt")
+
+    def test_long_notes_wrap_with_an_indent(self):
+        self.ui.output.text = ""
+        self.ui.info("word " * 30)
+        lines = plain(self.ui.output.text).splitlines()
+        self.assertGreater(len(lines), 1)
+        self.assertTrue(lines[1].startswith("      "))
+        self.assertLessEqual(max(map(len, lines)), 40)
 
 
 class Commands(unittest.TestCase):
@@ -314,6 +487,11 @@ class Commands(unittest.TestCase):
         for command in commands - {"/quit", "/exit"}:
             for line in (command, f"{command} 1", f"{command} word"):
                 self.run_command(line)
+
+    def test_unknown_commands_do_not_dump_the_help(self):
+        text = self.run_command("/bogus")[1]
+        self.assertIn("/bogus", text)
+        self.assertNotIn("/forget", text)
 
     def test_help_lists_commands(self):
         text = self.run_command("/help")[1]

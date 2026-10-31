@@ -539,6 +539,20 @@ def protected_command(command, argument, ui):
     return True
 
 
+def command_help():
+    rows = (
+        ("/notes [words]", "show memory"),
+        ("/forget N", "delete memory N"),
+        ("/clear", "forget this chat"),
+        ("/improve WHAT", "change Moose's personality or facts"),
+        ("/improve code WHAT", "change Moose's code"),
+        ("/undo", "take back the last /improve"),
+        ("/key KEY", "save your Tavily search key"),
+        ("/quit", "leave"),
+    )
+    return "\n".join(f"{command:<20}{meaning}" for command, meaning in rows)
+
+
 def handle_command(line, memory, history, ui):
     command, _, argument = line.partition(" ")
     argument = argument.strip()
@@ -553,8 +567,10 @@ def handle_command(line, memory, history, ui):
         ui.info(format_memories(memory.search(argument, 20) if argument else memory.recent()) or "Memory is empty.")
     elif command == "/forget" and argument.isdigit():
         ui.info("Forgotten." if memory.delete(int(argument)) else "No memory with that number.")
+    elif command == "/help":
+        ui.panel("Commands", command_help())
     else:
-        ui.info("/notes [words]  show memory\n/forget N       delete memory N\n/clear          forget this chat\n/improve WHAT   change Moose's personality or facts\n/improve code WHAT  change Moose's code\n/undo           take back the last /improve\n/key KEY        save your Tavily search key\n/quit           leave")
+        ui.info(f"I don't know {line}. /help lists the commands.")
     return True
 
 
@@ -564,6 +580,14 @@ def answer(memory, history, line, ui):
         _, learned = ask(memory, history, line, on_text=ui.on_text, on_tool=ui.on_tool)
     except KeyboardInterrupt:
         ui.stopped()
+        return
+    except urllib.error.HTTPError as error:
+        ui.stopped()
+        ui.info(f"Ollama error {error.code}. If the model is missing, run setup.bat.")
+        return
+    except urllib.error.URLError:
+        ui.stopped()
+        ui.info("Can't reach Ollama. Start the Ollama app and try again.")
         return
     ui.finish(learned)
 
@@ -591,7 +615,7 @@ def repl(memory, ui):
 
 
 def main():
-    for stream in (sys.stdout, sys.stderr):
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Moose, a local AI assistant")
     parser.add_argument("question", nargs="*", help="ask one question and exit")

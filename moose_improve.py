@@ -36,7 +36,7 @@ MAX_WHEN_CHARS = 120
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 TEST_TIMEOUT = 120
 EDITABLE = {
-    "moose.py": {"handle_command", "format_memories", "answer", "repl", "Memory.search", "Memory.recent"},
+    "moose.py": {"handle_command", "command_help", "format_memories", "answer", "repl", "Memory.search", "Memory.recent"},
     "moose_ui.py": None,  # Every function: it only draws the terminal.
 }
 MAX_CODE_CONTEXT = 10000
@@ -300,7 +300,7 @@ def code_context(root, request):
             if is_editable(file, name):
                 text = ast.get_source_segment(source, node)
                 score = sum(word in text.lower() for word in words)
-                scored.append((score + (100 if wanted_command and name == "handle_command" else 0), text))
+                scored.append((score + (100 if wanted_command and name in ("handle_command", "command_help") else 0), text))
     scored.sort(key=lambda item: -item[0])
     chosen = [text for score, text in scored[:MAX_CODE_FUNCTIONS] if score]
     return "\n\n\n".join(chosen)[:MAX_CODE_CONTEXT]
