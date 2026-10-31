@@ -1,0 +1,51 @@
+# Moose handover notes
+
+Where the project stands and why it works this way. Start here in a new session. `README.md` covers how to use it.
+
+## Current state
+
+- Runs on `llama3.1:latest` through Ollama. Opened by typing `Moose` in a terminal.
+- Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
+- The name stands for Made Operational Open-Source Self-Experimenting.
+- Moose doesn't mention Claude Code. That was removed on request, and a test enforces it.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `moose.py` | Chat, memory, search, PDF reading, commands, safety rules |
+| `moose_ui.py` | Terminal look, input box, key reading |
+| `moose_improve.py` | `/improve` and `/undo` |
+| `persona.json` | Personality and facts, which `/improve` can edit |
+| `tests/test_moose.py` | Decides whether a change survives |
+
+## Decisions and why
+
+- **Llama over Mistral:** Mistral 7B talked poorly and was slower in a same-questions comparison, so it was removed.
+- **Python controls saving and searching:** the models claimed to do those things without doing them, and invented versions.
+- **Facts are added only when asked about:** the model repeats anything in its system prompt.
+- **Safety rules live in `RULES` in `moose.py`:** `/improve` can't reach them.
+- **`/improve code` shows the diff before tests run:** tests execute the model's code, so nothing runs without a typed `y`.
+- **Code changes are one function at a time, from `EDITABLE`:** whole files are too big for the model.
+- **The model writes code in plain code blocks:** JSON mode returned nothing.
+- **`/improve` may search the web:** Made chose this and accepted the risk. Saved memory stays out of it.
+- **Key reading uses console events:** `msvcrt` can't tell arrow keys from a typed à.
+- **Tavily for search:** free with no card when chosen. DuckDuckGo blocks scripts and shouldn't be bypassed, and Bing returned unrelated pages.
+
+## Lessons from testing
+
+- Try `/improve` with the real model and approval forced on. Trials found it replacing the chat function with `pass`, making unrelated edits and inventing methods, while the tests passed.
+- A hostile fake web page made the model try to read the key. Only the code checks stopped it, so don't weaken them.
+- Unit tests passed while real arrow keys were broken. Check terminal changes with screenshots of a real console, in a window that doesn't take focus.
+- Keep non-ASCII out of PowerShell test scripts. PowerShell 5.1 misreads them, which caused a false corruption bug.
+- Commits starting `Moose improve:` were approved by Made, so ask before reverting them.
+- There is no `gh` CLI on this PC. Use plain git.
+
+## Open items
+
+- Tavily has never been tested live, because no key has been added yet. Add one with `/key`, then try a real datasheet search.
+- Windows Terminal and very narrow windows are untested.
+- A real clipboard paste and the Ollama error message haven't been checked in a real console.
+- `command_improve_code` in `moose.py` is an unused function from an approved change. It's harmless.
+- `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.
+- Llama 3.1 is the limit on `/improve code` and on accuracy. Comparing a newer model is the next big improvement.
