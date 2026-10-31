@@ -13,7 +13,7 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 
 ## Using it
 
-- `remember that the servo needs 5V` saves a note. Messages starting with remember, note, take a note, write down or don't forget all work.
+- `remember...` saves a note. Messages starting with remember, note, take a note, write down or don't forget all work.
 - Ask a question and Moose checks its memory, then searches online if it needs to.
 - Useful answers from the web are saved, so the next ask is faster.
 
