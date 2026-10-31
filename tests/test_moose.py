@@ -71,7 +71,10 @@ class Routing(unittest.TestCase):
         self.assertIsNone(moose.REMEMBER.match("do you remember my camera?"))
 
     def test_questions_about_moose(self):
-        for text in ("who are you?", "who created you?", "what is Made's channel?", "what does Moose stand for?"):
+        for text in (
+            "who are you?", "who created you?", "what is Made's channel?", "what does Moose stand for?",
+            "what is your favorite microcontroller?",
+        ):
             self.assertTrue(moose.ABOUT_MOOSE.search(text), text)
         for text in ("what are resistors made of?", "what is the max voltage of the ESP32?"):
             self.assertFalse(moose.ABOUT_MOOSE.search(text), text)
@@ -177,6 +180,15 @@ class FakeUI:
 
 def run_git(root, *args):
     return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout
+
+
+class FailureSummary(unittest.TestCase):
+    def test_lists_failed_tests_without_tracebacks(self):
+        output = (
+            "FAIL: test_keeps_his_identity (test_moose.Persona.test_keeps_his_identity)\n"
+            "Traceback (most recent call last):\n  File x\nAssertionError: long\n"
+        )
+        self.assertEqual(moose_improve.failure_summary(output), "FAIL: test_keeps_his_identity")
 
 
 class ImproveFlow(unittest.TestCase):

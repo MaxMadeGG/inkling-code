@@ -111,8 +111,14 @@ def run_tests(copy):
                 encoding="utf-8", errors="replace", timeout=TEST_TIMEOUT,
             )
             if done.returncode:
-                return False, (done.stdout + done.stderr)[-1500:]
+                return False, failure_summary(done.stdout + done.stderr)
     return True, ""
+
+
+def failure_summary(output):
+    """The names of the failed tests, without the tracebacks."""
+    failed = [line.split(" (")[0] for line in output.splitlines() if line.startswith(("FAIL:", "ERROR:"))]
+    return "\n".join(failed[:6]) or output[-300:]
 
 
 def propose(request, current, ollama_json):

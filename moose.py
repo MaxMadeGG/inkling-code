@@ -62,7 +62,7 @@ REMEMBER = re.compile(
 )
 ABOUT_MOOSE = re.compile(
     r"\b(?:who|what|why|how)\b.*\b(?:are you|were you|your (?:name|creator|maker|model))\b"
-    r"|\b(?:created|made|built|named) you\b|\bmoose (?:mean|stand)|\bmade'?s\b|\bwho is made\b|@?made-itsmade\b",
+    r"|\byour favou?rite\b|\b(?:created|made|built|named) you\b|\bmoose (?:mean|stand)|\bmade'?s\b|\bwho is made\b|@?made-itsmade\b",
     re.IGNORECASE | re.DOTALL,
 )
 DATASHEET_QUESTION = re.compile(
