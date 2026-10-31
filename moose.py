@@ -133,6 +133,10 @@ class Memory:
         return cursor.rowcount > 0
 
 
+def command_improve_code(line):
+    return "change Moose's code based on online coding tutorials"
+
+
 def format_memories(rows):
     return "\n".join(f"[{rowid}] ({kind}, {created}) {content}" for rowid, kind, content, created in rows)
 
@@ -545,7 +549,7 @@ def command_help():
         ("/forget N", "delete memory N"),
         ("/clear", "forget this chat"),
         ("/improve WHAT", "change Moose's personality or facts"),
-        ("/improve code WHAT", "change Moose's code"),
+        ("/improve code WHAT", "change Moose's code based on online coding tutorials"),
         ("/undo", "take back the last /improve"),
         ("/key KEY", "save your Tavily search key"),
         ("/quit", "leave"),
