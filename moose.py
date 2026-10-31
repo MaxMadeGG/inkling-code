@@ -533,7 +533,7 @@ def handle_command(line, memory, history, ui):
     elif command == "/notes":
         ui.info(format_memories(memory.search(argument, 20) if argument else memory.recent()) or "Memory is empty.")
     elif command == "/improve" and argument.startswith("code "):
-        moose_improve.improve_code(argument[5:].strip(), ui, ollama_json)
+        moose_improve.improve_code(argument[5:].strip(), ui, ollama_chat)
     elif command == "/improve" and argument:
         moose_improve.improve(argument, ui, ollama_json)
     elif command == "/undo":

@@ -322,11 +322,8 @@ class ImproveCodeFlow(unittest.TestCase):
             return passed, "FAIL: test_x"
         return run
 
-    def improve(self, ui, passed=True, change=None):
-        change = change or {"file": "moose_ui.py", "name": "show", "code": "def show():\n    return 2\n"}
-        return moose_improve.improve_code(
-            "show 2", ui, lambda prompt, schema: {"changes": [change]}, self.root, self.stub_run(passed)
-        )
+    def improve(self, ui, passed=True, reply="```python\ndef show():\n    return 2\n```"):
+        return moose_improve.improve_code("show 2", ui, lambda messages: reply, self.root, self.stub_run(passed))
 
     def code(self):
         return (self.root / "moose_ui.py").read_text(encoding="utf-8")
@@ -354,11 +351,26 @@ class ImproveCodeFlow(unittest.TestCase):
         self.assertFalse(self.improve(FakeUI("y"), passed=False))
         self.assertIn("return 1", self.code())
 
-    def test_protected_files_are_refused(self):
-        for file in ("moose_improve.py", "tests/test_moose.py", "persona.json", "../outside.py"):
+    def test_protected_functions_are_refused(self):
+        ui = FakeUI("y")
+        self.assertFalse(self.improve(ui, reply="```python\ndef ask():\n    return 2\n```"))
+        self.assertEqual(ui.asked, 0)
+
+    def test_only_functions_are_accepted(self):
+        for code in ("import os\ndef show():\n    return 2", "LIMIT = 9", "class X:\n    pass"):
             ui = FakeUI("y")
-            self.assertFalse(self.improve(ui, change={"file": file, "name": "x", "code": "def x():\n    return 1\n"}))
+            self.assertFalse(self.improve(ui, reply=f"```python\n{code}\n```"))
             self.assertEqual(ui.asked, 0)
+
+    def test_new_helpers_go_in_moose_py(self):
+        reply = "```python\ndef helper():\n    return 3\n\n\ndef show():\n    return helper()\n```"
+        changes = moose_improve.functions_in_reply(reply, self.root)
+        self.assertEqual([c[:2] for c in changes], [("moose.py", "helper"), ("moose_ui.py", "show")])
+
+    def test_a_reply_with_no_code_changes_nothing(self):
+        ui = FakeUI("y")
+        self.assertFalse(self.improve(ui, reply="Sorry, I can't do that."))
+        self.assertEqual(ui.asked, 0)
 
     def test_undo_takes_it_back(self):
         self.improve(FakeUI("y"))
@@ -367,7 +379,7 @@ class ImproveCodeFlow(unittest.TestCase):
 
     def test_prompt_contains_no_web_or_memory_text(self):
         seen = []
-        moose_improve.propose_code("show 2", self.root, lambda prompt, schema: seen.append(prompt))
+        moose_improve.propose_code("show 2", self.root, lambda messages: seen.append(messages[0]["content"]) or "")
         self.assertNotIn("Web results", seen[0])
         self.assertNotIn("From your memory", seen[0])
 

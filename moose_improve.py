@@ -45,20 +45,8 @@ FORBIDDEN_NAMES = {
     "breakpoint", "os", "subprocess", "socket", "shutil", "ctypes", "sqlite3", "urllib", "Path",
     "moose_improve", "tavily_key", "TAVILY_KEY_FILE", "http_fetch", "http_get", "DATA_DIR", "PERSONA_FILE",
 }
-CODE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "changes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"file": {"type": "string"}, "name": {"type": "string"}, "code": {"type": "string"}},
-                "required": ["file", "name", "code"],
-            },
-        },
-    },
-    "required": ["changes"],
-}
+CODE_BLOCK = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.DOTALL)
+MAX_CODE_FUNCTIONS = 3
 
 PERSONA_SCHEMA = {
     "type": "object",
@@ -306,43 +294,57 @@ def code_context(root, request):
     words = {word for word in re.findall(r"[a-z_]{3,}", request.lower())}
     wanted_command = "command" in request.lower() or "/" in request
     scored = []
-    listing = []
     for file in EDITABLE:
         source = (Path(root) / file).read_text(encoding="utf-8")
         for name, node in functions_in(ast.parse(source)).items():
-            if not is_editable(file, name):
-                continue
-            listing.append(f"{file}: {name}")
-            text = ast.get_source_segment(source, node)
-            score = sum(word in text.lower() for word in words)
-            if wanted_command and name == "handle_command":
-                score += 100
-            scored.append((score, file, name, text))
+            if is_editable(file, name):
+                text = ast.get_source_segment(source, node)
+                score = sum(word in text.lower() for word in words)
+                scored.append((score + (100 if wanted_command and name == "handle_command" else 0), text))
     scored.sort(key=lambda item: -item[0])
-    chosen = []
-    used = 0
-    for score, file, name, text in scored:
-        if score and used + len(text) <= MAX_CODE_CONTEXT:
-            chosen.append(f"# {file}: {name}\n{text}")
-            used += len(text)
-    return "\n".join(listing), "\n\n".join(chosen)
+    chosen = [text for score, text in scored[:MAX_CODE_FUNCTIONS] if score]
+    return "\n\n\n".join(chosen)[:MAX_CODE_CONTEXT]
 
 
-def propose_code(request, root, ollama_json):
-    listing, shown = code_context(root, request)
+def locate(root, short_name):
+    """Which file and function a returned def belongs to. New functions go in moose.py."""
+    matches = []
+    for file in EDITABLE:
+        source = (Path(root) / file).read_text(encoding="utf-8")
+        for name in functions_in(ast.parse(source)):
+            if name.split(".")[-1] == short_name:
+                matches.append((not is_editable(file, name), file, name))
+    return min(matches)[1:] if matches else ("moose.py", short_name)
+
+
+def functions_in_reply(reply, root):
+    """Turn the model's code blocks into [(file, name, code)]."""
+    changes = []
+    for block in CODE_BLOCK.findall(reply):
+        try:
+            tree = ast.parse(textwrap.dedent(block))
+        except SyntaxError as error:
+            raise ValueError(f"not valid Python: {error}") from error
+        for node in tree.body:
+            if not isinstance(node, ast.FunctionDef):
+                raise ValueError("the code may only contain functions")
+            changes.append((*locate(root, node.name), ast.get_source_segment(textwrap.dedent(block), node)))
+    return changes
+
+
+def propose_code(request, root, ollama_chat):
+    shown = code_context(root, request)
     prompt = (
-        "You are changing your own Python code. Return only the functions you change or add, each "
-        "as one complete function in code.\n"
-        "file is moose.py or moose_ui.py. name is the function name, or Class.method for a method.\n"
-        "Keep everything an existing function already does, including all its commands, and add "
-        "to it. Make the smallest change that works.\n"
-        "Do not write import statements. Use only what the shown code already uses.\n"
-        f"You can change:\n{listing}\n\nCode:\n{shown}\n\nRequest: {request}"
+        "Here is Python code from a chat program. Rewrite the whole function that needs this change, "
+        "and keep everything else in it exactly as it is, including every command it handles.\n"
+        "Reply with one python code block and nothing else. If you need a new helper function, put "
+        "it in the same block. Don't write import statements, and use only what the code already "
+        f"uses.\n\n```python\n{shown}\n```\n\nChange: {request}"
     )
-    return ollama_json(prompt, CODE_SCHEMA)
+    return functions_in_reply(ollama_chat([{"role": "user", "content": prompt}]), root)
 
 
-def improve_code(request, ui, ollama_json, root=ROOT, tests=run_tests):
+def improve_code(request, ui, ollama_chat, root=ROOT, tests=run_tests):
     """Returns True if a code change was applied. Nothing the model wrote runs without a typed y."""
     try:
         if git(root, "status", "--porcelain"):
@@ -352,20 +354,16 @@ def improve_code(request, ui, ollama_json, root=ROOT, tests=run_tests):
             copy_project(root, copy)
             ui.working("Writing the code")
             try:
-                changes = propose_code(request, root, ollama_json)["changes"]
+                changes = propose_code(request, root, ollama_chat)
             finally:
                 ui.done()
             if not changes:
                 ui.info("That didn't change anything.")
                 return False
             sources = {}
-            for change in changes:
-                file = change["file"]
-                if file not in EDITABLE:
-                    raise ValueError(f"{file} is protected")
-                path = Path(copy) / file
-                current = sources.get(file, path.read_text(encoding="utf-8"))
-                sources[file] = apply_change(current, file, change["name"], change["code"])
+            for file, name, code in changes:
+                current = sources.get(file, (Path(copy) / file).read_text(encoding="utf-8"))
+                sources[file] = apply_change(current, file, name, code)
             for file, source in sources.items():
                 original = (Path(root) / file).read_text(encoding="utf-8")
                 ui.info(f"Changes to {file}:")
