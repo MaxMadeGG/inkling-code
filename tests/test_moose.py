@@ -1,4 +1,5 @@
 ﻿"""These run without Ollama or the internet. /improve throws a change away if they fail."""
+import ast
 import json
 import os
 import subprocess
@@ -220,6 +221,20 @@ class Commands(unittest.TestCase):
         self.run_command("/undo")
         self.assertEqual(self.calls, ["improve", "improve_code", "undo"])
 
+    def test_every_command_runs(self):
+        """Commands added by /improve code get run here, with memory in a temporary folder."""
+        tree = ast.parse((ROOT / "moose.py").read_text(encoding="utf-8"))
+        function = moose_improve.functions_in(tree)["handle_command"]
+        commands = {
+            node.comparators[0].value
+            for node in ast.walk(function)
+            if isinstance(node, ast.Compare) and isinstance(node.comparators[0], ast.Constant)
+            and isinstance(node.comparators[0].value, str) and node.comparators[0].value.startswith("/")
+        }
+        for command in commands - {"/quit", "/exit"}:
+            for line in (command, f"{command} 1", f"{command} word"):
+                self.run_command(line)
+
     def test_help_lists_commands(self):
         text = self.run_command("/help")[1]
         for command in ("/notes", "/forget", "/clear", "/improve", "/undo", "/key", "/quit"):
@@ -274,7 +289,10 @@ class CodeChanges(unittest.TestCase):
         self.assertLess(updated.index("def fresh"), updated.index("def editable"))
 
     def test_protected_functions_are_refused(self):
-        for name in ("ask", "unsupported_numbers", "check_public_url", "tavily_key", "system_message", "learn"):
+        for name in (
+            "ask", "unsupported_numbers", "check_public_url", "tavily_key", "system_message", "learn",
+            "protected_command", "search_tavily", "main",
+        ):
             source = (ROOT / "moose.py").read_text(encoding="utf-8")
             short = name
             self.rejects(name, f"def {short}(*args):\n    return 1\n", source, "moose.py")
@@ -291,6 +309,18 @@ class CodeChanges(unittest.TestCase):
             "moose_improve.undo", "tavily_key()", "http_get('http://x')", "text.value = 1",
         ):
             self.rejects("editable", f"def editable(text):\n    {body}\n")
+
+    def test_commands_cannot_read_the_search_key(self):
+        source = (ROOT / "moose.py").read_text(encoding="utf-8")
+        function = moose_improve.functions_in(ast.parse(source))["handle_command"]
+        text = ast.get_source_segment(source, function)
+        for leak in ("TAVILY_KEY_FILE.read_text()", "tavily_key()", "os.environ"):
+            with self.assertRaises(ValueError):
+                self.apply(
+                    "handle_command",
+                    text.replace("    return True\n", f"    ui.info({leak})\n    return True\n"),
+                    source, "moose.py",
+                )
 
     def test_keeps_risky_parts_a_function_already_had(self):
         source = SOURCE + "\n\ndef old():\n    return open('x')\n"
@@ -361,6 +391,13 @@ class ImproveCodeFlow(unittest.TestCase):
             ui = FakeUI("y")
             self.assertFalse(self.improve(ui, reply=f"```python\n{code}\n```"))
             self.assertEqual(ui.asked, 0)
+
+    def test_repeated_imports_are_ignored_but_new_ones_are_not(self):
+        (self.root / "moose.py").write_text("from datetime import date\n\n\ndef ask():\n    return 1\n", encoding="utf-8")
+        repeated = "```python\nfrom datetime import date\n\n\ndef show():\n    return date.today()\n```"
+        self.assertEqual(moose_improve.functions_in_reply(repeated, self.root)[0][1], "show")
+        with self.assertRaises(ValueError):
+            moose_improve.functions_in_reply("```python\nimport os\n\n\ndef show():\n    return 2\n```", self.root)
 
     def test_new_helpers_go_in_moose_py(self):
         reply = "```python\ndef helper():\n    return 3\n\n\ndef show():\n    return helper()\n```"

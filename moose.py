@@ -522,17 +522,9 @@ def ask(memory, history, user_text, on_text=None, on_tool=None):
     return text, learn(memory, user_text, text, source)
 
 
-def handle_command(line, memory, history, ui):
-    command, _, argument = line.partition(" ")
-    argument = argument.strip()
-    if command in ("/quit", "/exit"):
-        return False
-    if command == "/clear":
-        history.clear()
-        ui.info("Conversation cleared. Memory is kept.")
-    elif command == "/notes":
-        ui.info(format_memories(memory.search(argument, 20) if argument else memory.recent()) or "Memory is empty.")
-    elif command == "/improve" and argument.startswith("code "):
+def protected_command(command, argument, ui):
+    """Commands /improve code can't reach, kept out of handle_command so it never touches them."""
+    if command == "/improve" and argument.startswith("code "):
         moose_improve.improve_code(argument[5:].strip(), ui, ollama_chat)
     elif command == "/improve" and argument:
         moose_improve.improve(argument, ui, ollama_json)
@@ -542,6 +534,23 @@ def handle_command(line, memory, history, ui):
         TAVILY_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
         TAVILY_KEY_FILE.write_text(argument, encoding="utf-8")
         ui.info("Search key saved.")
+    else:
+        return False
+    return True
+
+
+def handle_command(line, memory, history, ui):
+    command, _, argument = line.partition(" ")
+    argument = argument.strip()
+    if protected_command(command, argument, ui):
+        return True
+    if command in ("/quit", "/exit"):
+        return False
+    if command == "/clear":
+        history.clear()
+        ui.info("Conversation cleared. Memory is kept.")
+    elif command == "/notes":
+        ui.info(format_memories(memory.search(argument, 20) if argument else memory.recent()) or "Memory is empty.")
     elif command == "/forget" and argument.isdigit():
         ui.info("Forgotten." if memory.delete(int(argument)) else "No memory with that number.")
     else:

@@ -317,6 +317,18 @@ def locate(root, short_name):
     return min(matches)[1:] if matches else ("moose.py", short_name)
 
 
+def imports_nothing_new(node, root):
+    """The model often repeats imports. That's harmless if moose.py already has those names."""
+    tree = ast.parse((Path(root) / "moose.py").read_text(encoding="utf-8"))
+    available = {
+        (alias.asname or alias.name)
+        for statement in tree.body
+        if isinstance(statement, (ast.Import, ast.ImportFrom))
+        for alias in statement.names
+    }
+    return all((alias.asname or alias.name) in available for alias in node.names)
+
+
 def functions_in_reply(reply, root):
     """Turn the model's code blocks into [(file, name, code)]."""
     changes = []
@@ -326,6 +338,8 @@ def functions_in_reply(reply, root):
         except SyntaxError as error:
             raise ValueError(f"not valid Python: {error}") from error
         for node in tree.body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and imports_nothing_new(node, root):
+                continue
             if not isinstance(node, ast.FunctionDef):
                 raise ValueError("the code may only contain functions")
             changes.append((*locate(root, node.name), ast.get_source_segment(textwrap.dedent(block), node)))
@@ -357,18 +371,20 @@ def improve_code(request, ui, ollama_chat, root=ROOT, tests=run_tests):
                 changes = propose_code(request, root, ollama_chat)
             finally:
                 ui.done()
-            if not changes:
-                ui.info("That didn't change anything.")
-                return False
             sources = {}
             for file, name, code in changes:
                 current = sources.get(file, (Path(copy) / file).read_text(encoding="utf-8"))
                 sources[file] = apply_change(current, file, name, code)
             for file, source in sources.items():
                 original = (Path(root) / file).read_text(encoding="utf-8")
+                if source == original:
+                    continue
                 ui.info(f"Changes to {file}:")
                 ui.diff(list(difflib.unified_diff(original.splitlines(), source.splitlines(), lineterm="", n=2))[2:])
                 (Path(copy) / file).write_text(source, encoding="utf-8")
+            if not any(s != (Path(root) / f).read_text(encoding="utf-8") for f, s in sources.items()):
+                ui.info("That didn't change anything.")
+                return False
             if ui.confirm("Test and apply this code? (y/N)") != "y":
                 ui.info("Thrown away. None of it ran.")
                 return False
