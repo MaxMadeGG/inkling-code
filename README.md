@@ -23,6 +23,8 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 | `/forget 3` | Delete memory 3 |
 | `/clear` | Forget this chat but keep memory |
 | `/key KEY` | Save your Tavily search key |
+| `/improve WHAT` | Ask Moose to change his personality or facts |
+| `/undo` | Take back the last `/improve` |
 | `/quit` | Leave |
 
 Memory is in `data/memory.db`. Back that file up to keep what Moose knows.
@@ -34,10 +36,23 @@ Python makes the decisions and Llama only writes the text. Small models can clai
 - **Notes** are saved by code, not by the model.
 - **Searches** are triggered by code after a quick "does this need the web?" step.
 - **Learning** means saving facts to memory and recalling them later. The model file itself never changes.
-- **Facts about Moose and Made** are in `ABOUT_FACTS` in `moose.py`. They're added only when a question calls for them, because small models tend to repeat anything in their system prompt.
+- **Personality and facts** are in `persona.json`. Facts are added only when a question calls for them, because small models tend to repeat anything in their system prompt. Safety rules are in `moose.py`, where `/improve` can't reach them.
 - **Number check:** an answer containing numbers that aren't in the web results gets a warning and isn't saved.
 
 The terminal look is in `moose_ui.py`, including the moose pixel art. When the output is piped, Moose prints plain text instead.
+
+## How /improve works
+
+`/improve make your jokes more dry` lets Moose suggest a change to himself, with you deciding.
+
+1. **Separate copy:** he writes the change to a throwaway copy of the project.
+2. **Tests:** the tests in `tests/` run in that copy. If they fail, the change is thrown away.
+3. **Your approval:** you see exactly what changed, and only typing `y` applies it.
+4. **Git:** approved changes are committed locally. `/undo` takes back the latest one. Pushing to GitHub stays up to you.
+
+Only you can start it, because it only runs from a typed command. Web results and saved memory are never given to the model during `/improve`, so a page Moose read can't influence a change. For now it can only edit `persona.json`, which is data, not code.
+
+Run the tests yourself with `python -m unittest discover -s tests`.
 
 ## Known limits
 

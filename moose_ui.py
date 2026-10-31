@@ -15,6 +15,7 @@ DIM = "\x1b[38;2;130;130;130m"
 ACCENT = "\x1b[38;2;214;150;80m"
 GREEN = "\x1b[38;2;110;190;120m"
 YELLOW = "\x1b[38;2;230;190;90m"
+RED = "\x1b[38;2;230;110;100m"
 
 PALETTE = {
     "a": (222, 196, 150),  # antlers
@@ -171,6 +172,22 @@ class ChatUI:
     def info(self, text):
         self.output.write("".join(f"  {DIM}{line}{RESET}\n" for line in text.splitlines()))
 
+    def working(self, label):
+        self.output.write(HIDE_CURSOR)
+        self.spinner.start(label)
+
+    def done(self):
+        self.spinner.stop()
+
+    def diff(self, lines):
+        colours = {"+": GREEN, "-": RED}
+        for line in lines:
+            self.output.write(f"  {colours.get(line[:1], DIM)}{line}{RESET}\n")
+
+    def confirm(self, question):
+        self.output.write(f"{SHOW_CURSOR}\n  {ACCENT}{question}{RESET} ")
+        return input().strip().lower()
+
     def begin(self):
         self.column = 0
         self.word = self.gap = ""
@@ -256,6 +273,18 @@ class PlainUI:
 
     def info(self, text):
         print(text)
+
+    def working(self, label):
+        print(f"{label}...", flush=True)
+
+    def done(self):
+        pass
+
+    def diff(self, lines):
+        print("\n".join(lines))
+
+    def confirm(self, question):
+        return input(f"{question} ").strip().lower()
 
     def begin(self):
         print("\nMoose: ", end="", flush=True)
