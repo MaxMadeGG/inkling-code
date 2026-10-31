@@ -5,9 +5,15 @@
 3. The diff is shown, and only a typed "y" applies it.
 4. Git records it, so /undo can take it back.
 
-For now only persona.json can change, and it is data, not code. Web results and saved memory are
-never given to the model here, so nothing Moose read online can steer a change to Moose.
+Web results and saved memory are never given to the model here, so nothing Moose read online can
+steer a change to Moose.
+
+"/improve code WHAT" changes real code, one function at a time. Only the functions in EDITABLE can
+change, plus new functions, so search, the number check, the key and this file stay out of reach.
+Tests would run the model's code, so here the diff comes first and nothing runs without a "y".
+The code checks catch mistakes, not attacks. Reading the diff is the real protection.
 """
+import ast
 import difflib
 import json
 import os
@@ -16,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 from pathlib import Path
 from urllib.error import URLError
 
@@ -28,6 +35,30 @@ MAX_FACT_CHARS = 300
 MAX_WHEN_CHARS = 120
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 TEST_TIMEOUT = 120
+EDITABLE = {
+    "moose.py": {"handle_command", "format_memories", "answer", "repl", "Memory.search", "Memory.recent"},
+    "moose_ui.py": None,  # Every function: it only draws the terminal.
+}
+MAX_CODE_CONTEXT = 10000
+FORBIDDEN_NAMES = {
+    "eval", "exec", "compile", "__import__", "open", "getattr", "setattr", "delattr", "globals", "locals", "vars",
+    "breakpoint", "os", "subprocess", "socket", "shutil", "ctypes", "sqlite3", "urllib", "Path",
+    "moose_improve", "tavily_key", "TAVILY_KEY_FILE", "http_fetch", "http_get", "DATA_DIR", "PERSONA_FILE",
+}
+CODE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "changes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"file": {"type": "string"}, "name": {"type": "string"}, "code": {"type": "string"}},
+                "required": ["file", "name", "code"],
+            },
+        },
+    },
+    "required": ["changes"],
+}
 
 PERSONA_SCHEMA = {
     "type": "object",
@@ -178,6 +209,190 @@ def improve(request, ui, ollama_json, root=ROOT, tests=run_tests):
         return False
 
 
+def functions_in(tree):
+    """Map names like "repl" and "Memory.search" to their nodes."""
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            found[node.name] = node
+        elif isinstance(node, ast.ClassDef):
+            for item in node.body:
+                if isinstance(item, ast.FunctionDef):
+                    found[f"{node.name}.{item.name}"] = item
+    return found
+
+
+def is_editable(file, name):
+    allowed = EDITABLE[file]
+    return allowed is None or name in allowed
+
+
+def risky_parts(node):
+    """Everything in this code that the checks object to."""
+    found = set()
+    for item in ast.walk(node):
+        if isinstance(item, (ast.Import, ast.ImportFrom)):
+            found.add("import")
+        elif isinstance(item, (ast.Global, ast.Nonlocal)):
+            found.add("global")
+        elif isinstance(item, ast.Name) and item.id in FORBIDDEN_NAMES:
+            found.add(item.id)
+        elif isinstance(item, ast.Attribute):
+            if item.attr.startswith("__") or item.attr == "modules":
+                found.add(item.attr)
+            base_is_self = isinstance(item.value, ast.Name) and item.value.id == "self"
+            if isinstance(item.ctx, ast.Store) and not base_is_self:
+                found.add(f"assigning {item.attr}")
+    return found
+
+
+def parse_function(code, short_name):
+    code = textwrap.dedent(code).strip("\n")
+    if CONTROL_CHARACTERS.sub("", code.replace("\n", "")) != code.replace("\n", ""):
+        raise ValueError("code has control characters")
+    try:
+        body = ast.parse(code).body
+    except SyntaxError as error:
+        raise ValueError(f"not valid Python: {error}") from error
+    if len(body) != 1 or not isinstance(body[0], ast.FunctionDef) or body[0].name != short_name:
+        raise ValueError(f"expected only the function {short_name}")
+    return code, body[0]
+
+
+def apply_change(source, file, name, code):
+    """Return source with one function replaced or added."""
+    tree = ast.parse(source)
+    existing = functions_in(tree)
+    class_name, _, short_name = name.rpartition(".")
+    code, function = parse_function(code, short_name)
+    if name in existing:
+        if not is_editable(file, name):
+            raise ValueError(f"{name} is protected")
+        target = existing[name]
+        allowed = risky_parts(target)
+    else:
+        allowed = set()
+        target = None
+    risky = risky_parts(function) - allowed
+    if risky:
+        raise ValueError(f"{name} uses something not allowed: {', '.join(sorted(risky))}")
+    lines = source.split("\n")
+    if target:
+        indent = " " * target.col_offset
+        replacement = textwrap.indent(code, indent).split("\n")
+        return "\n".join(lines[:target.lineno - 1] + replacement + lines[target.end_lineno:])
+    if class_name:
+        classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+        if class_name not in classes or not is_editable(file, name):
+            raise ValueError(f"can't add {name}")
+        end = classes[class_name].end_lineno
+        return "\n".join(lines[:end] + [""] + textwrap.indent(code, "    ").split("\n") + lines[end:])
+    taken = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
+    for node in tree.body:
+        for item in ast.walk(node) if isinstance(node, (ast.Import, ast.ImportFrom, ast.Assign, ast.Try)) else ():
+            if isinstance(item, ast.alias):
+                taken.add((item.asname or item.name).split(".")[0])
+            elif isinstance(item, ast.Name):
+                taken.add(item.id)
+    if short_name in taken:
+        raise ValueError(f"{short_name} would hide something already in {file}")
+    first = next(node for node in tree.body if isinstance(node, ast.FunctionDef))
+    before = first.lineno - 1
+    return "\n".join(lines[:before] + code.split("\n") + ["", ""] + lines[before:])
+
+
+def code_context(root, request):
+    """The editable functions that best match the request, within what the model can hold."""
+    words = {word for word in re.findall(r"[a-z_]{3,}", request.lower())}
+    wanted_command = "command" in request.lower() or "/" in request
+    scored = []
+    listing = []
+    for file in EDITABLE:
+        source = (Path(root) / file).read_text(encoding="utf-8")
+        for name, node in functions_in(ast.parse(source)).items():
+            if not is_editable(file, name):
+                continue
+            listing.append(f"{file}: {name}")
+            text = ast.get_source_segment(source, node)
+            score = sum(word in text.lower() for word in words)
+            if wanted_command and name == "handle_command":
+                score += 100
+            scored.append((score, file, name, text))
+    scored.sort(key=lambda item: -item[0])
+    chosen = []
+    used = 0
+    for score, file, name, text in scored:
+        if score and used + len(text) <= MAX_CODE_CONTEXT:
+            chosen.append(f"# {file}: {name}\n{text}")
+            used += len(text)
+    return "\n".join(listing), "\n\n".join(chosen)
+
+
+def propose_code(request, root, ollama_json):
+    listing, shown = code_context(root, request)
+    prompt = (
+        "You are changing your own Python code. Return only the functions you change or add, each "
+        "as one complete function in code.\n"
+        "file is moose.py or moose_ui.py. name is the function name, or Class.method for a method.\n"
+        "Keep everything an existing function already does, including all its commands, and add "
+        "to it. Make the smallest change that works.\n"
+        "Do not write import statements. Use only what the shown code already uses.\n"
+        f"You can change:\n{listing}\n\nCode:\n{shown}\n\nRequest: {request}"
+    )
+    return ollama_json(prompt, CODE_SCHEMA)
+
+
+def improve_code(request, ui, ollama_json, root=ROOT, tests=run_tests):
+    """Returns True if a code change was applied. Nothing the model wrote runs without a typed y."""
+    try:
+        if git(root, "status", "--porcelain"):
+            ui.info("Commit your own changes first, so this stays easy to undo.")
+            return False
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as copy:
+            copy_project(root, copy)
+            ui.working("Writing the code")
+            try:
+                changes = propose_code(request, root, ollama_json)["changes"]
+            finally:
+                ui.done()
+            if not changes:
+                ui.info("That didn't change anything.")
+                return False
+            sources = {}
+            for change in changes:
+                file = change["file"]
+                if file not in EDITABLE:
+                    raise ValueError(f"{file} is protected")
+                path = Path(copy) / file
+                current = sources.get(file, path.read_text(encoding="utf-8"))
+                sources[file] = apply_change(current, file, change["name"], change["code"])
+            for file, source in sources.items():
+                original = (Path(root) / file).read_text(encoding="utf-8")
+                ui.info(f"Changes to {file}:")
+                ui.diff(list(difflib.unified_diff(original.splitlines(), source.splitlines(), lineterm="", n=2))[2:])
+                (Path(copy) / file).write_text(source, encoding="utf-8")
+            if ui.confirm("Test and apply this code? (y/N)") != "y":
+                ui.info("Thrown away. None of it ran.")
+                return False
+            ui.working("Testing the change")
+            try:
+                passed, output = tests(copy)
+            finally:
+                ui.done()
+            if not passed:
+                ui.info("The tests failed, so I threw that change away:\n" + output)
+                return False
+            for file in sources:
+                shutil.copy2(Path(copy) / file, Path(root) / file)
+        git(root, "add", *sources)
+        git(root, "commit", "-m", f"{COMMIT_PREFIX} code: {' '.join(request.split())[:60]}")
+        ui.info("Applied and saved in git. Restart Moose to use it. /undo takes it back.")
+        return True
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired, URLError) as error:
+        ui.info(f"Thrown away: {error}")
+        return False
+
+
 def undo(ui, root=ROOT):
     """Takes back the latest /improve change. Returns True if it did."""
     try:
@@ -188,7 +403,7 @@ def undo(ui, root=ROOT):
             ui.info("The latest change didn't come from /improve, so there's nothing to undo.")
             return False
         git(root, "revert", "--no-edit", "HEAD")
-        ui.info("Undone.")
+        ui.info("Undone. Restart Moose if it was a code change.")
         return True
     except (OSError, subprocess.TimeoutExpired) as error:
         ui.info(f"Couldn't undo: {error}")

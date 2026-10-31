@@ -532,6 +532,8 @@ def handle_command(line, memory, history, ui):
         ui.info("Conversation cleared. Memory is kept.")
     elif command == "/notes":
         ui.info(format_memories(memory.search(argument, 20) if argument else memory.recent()) or "Memory is empty.")
+    elif command == "/improve" and argument.startswith("code "):
+        moose_improve.improve_code(argument[5:].strip(), ui, ollama_json)
     elif command == "/improve" and argument:
         moose_improve.improve(argument, ui, ollama_json)
     elif command == "/undo":
@@ -543,7 +545,7 @@ def handle_command(line, memory, history, ui):
     elif command == "/forget" and argument.isdigit():
         ui.info("Forgotten." if memory.delete(int(argument)) else "No memory with that number.")
     else:
-        ui.info("/notes [words]  show memory\n/forget N       delete memory N\n/clear          forget this chat\n/improve WHAT   change Moose's personality or facts\n/undo           take back the last /improve\n/key KEY        save your Tavily search key\n/quit           leave")
+        ui.info("/notes [words]  show memory\n/forget N       delete memory N\n/clear          forget this chat\n/improve WHAT   change Moose's personality or facts\n/improve code WHAT  change Moose's code\n/undo           take back the last /improve\n/key KEY        save your Tavily search key\n/quit           leave")
     return True
 
 

@@ -24,6 +24,7 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 | `/clear` | Forget this chat but keep memory |
 | `/key KEY` | Save your Tavily search key |
 | `/improve WHAT` | Ask Moose to change his personality or facts |
+| `/improve code WHAT` | Ask Moose to change his own code |
 | `/undo` | Take back the last `/improve` |
 | `/quit` | Leave |
 
@@ -50,7 +51,16 @@ The terminal look is in `moose_ui.py`, including the moose pixel art. When the o
 3. **Your approval:** you see exactly what changed, and only typing `y` applies it.
 4. **Git:** approved changes are committed locally. `/undo` takes back the latest one. Pushing to GitHub stays up to you.
 
-Only you can start it, because it only runs from a typed command. Web results and saved memory are never given to the model during `/improve`, so a page Moose read can't influence a change. For now it can only edit `persona.json`, which is data, not code.
+Only you can start it, because it only runs from a typed command. Web results and saved memory are never given to the model during `/improve`, so a page Moose read can't influence a change.
+
+`/improve code add a /count command` changes real code, with two differences:
+
+- **You approve first.** Tests would run the code the model wrote, so you see the diff before anything runs. Saying no means none of it ever ran.
+- **One function at a time.** Only the functions listed in `EDITABLE` in `moose_improve.py` can change, plus new ones. Search, the number check, your key, the tests and `moose_improve.py` are out of reach.
+
+Code changes need a restart. If one ever stops Moose from starting, run `git revert HEAD` in this folder.
+
+The automatic checks catch mistakes, not a determined attacker. Read the diff before typing `y`. That is the real protection.
 
 Run the tests yourself with `python -m unittest discover -s tests`.
 

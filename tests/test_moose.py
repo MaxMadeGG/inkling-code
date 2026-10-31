@@ -1,4 +1,4 @@
-"""These run without Ollama or the internet. /improve throws a change away if they fail."""
+﻿"""These run without Ollama or the internet. /improve throws a change away if they fail."""
 import json
 import os
 import subprocess
@@ -189,6 +189,187 @@ class FailureSummary(unittest.TestCase):
             "Traceback (most recent call last):\n  File x\nAssertionError: long\n"
         )
         self.assertEqual(moose_improve.failure_summary(output), "FAIL: test_keeps_his_identity")
+
+
+class Commands(unittest.TestCase):
+    """A code change that breaks these commands is thrown away."""
+
+    def setUp(self):
+        self.calls = []
+        for name in ("improve", "improve_code", "undo"):
+            self.record(name)
+
+    def record(self, name):
+        original = getattr(moose_improve, name)
+        setattr(moose_improve, name, lambda *args, **kwargs: self.calls.append(name))
+        self.addCleanup(setattr, moose_improve, name, original)
+
+    def run_command(self, line):
+        ui = FakeUI()
+        memory = moose.Memory(Path(tempfile.mkdtemp()) / "memory.db")
+        result = moose.handle_command(line, memory, [], ui)
+        return result, " ".join(ui.messages)
+
+    def test_quit_ends_the_chat(self):
+        self.assertFalse(self.run_command("/quit")[0])
+        self.assertTrue(self.run_command("/notes")[0])
+
+    def test_improve_commands_still_reach_improve(self):
+        self.run_command("/improve be funnier")
+        self.run_command("/improve code add a thing")
+        self.run_command("/undo")
+        self.assertEqual(self.calls, ["improve", "improve_code", "undo"])
+
+    def test_help_lists_commands(self):
+        text = self.run_command("/help")[1]
+        for command in ("/notes", "/forget", "/clear", "/improve", "/undo", "/key", "/quit"):
+            self.assertIn(command, text)
+
+    def test_key_is_saved_and_never_shown(self):
+        result, text = self.run_command("/key tvly-secret")
+        self.addCleanup(moose.TAVILY_KEY_FILE.unlink, missing_ok=True)
+        self.assertEqual(moose.tavily_key(), "tvly-secret")
+        self.assertNotIn("tvly-secret", text)
+
+
+SOURCE = """import re
+
+LIMIT = 3
+
+
+def editable(text):
+    return text
+
+
+class Thing:
+    def show(self):
+        return 1
+"""
+
+
+class CodeChanges(unittest.TestCase):
+    def apply(self, name, code, source=SOURCE, file="moose_ui.py"):
+        return moose_improve.apply_change(source, file, name, code)
+
+    def rejects(self, name, code, source=SOURCE, file="moose_ui.py"):
+        with self.assertRaises(ValueError):
+            self.apply(name, code, source, file)
+
+    def test_replaces_a_function(self):
+        updated = self.apply("editable", "def editable(text):\n    return text.upper()\n")
+        self.assertIn("text.upper()", updated)
+        self.assertNotIn("return text\n", updated)
+
+    def test_replaces_a_method_keeping_its_indent(self):
+        updated = self.apply("Thing.show", "def show(self):\n    return 2\n")
+        self.assertIn("    def show(self):\n        return 2", updated)
+
+    def test_adds_a_new_function(self):
+        updated = self.apply("fresh", "def fresh():\n    return 2\n")
+        self.assertIn("def fresh", updated)
+        self.assertIn("def editable", updated)
+
+    def test_new_function_goes_before_code_that_may_use_it(self):
+        updated = self.apply("fresh", "def fresh():\n    return 2\n")
+        self.assertLess(updated.index("def fresh"), updated.index("def editable"))
+
+    def test_protected_functions_are_refused(self):
+        for name in ("ask", "unsupported_numbers", "check_public_url", "tavily_key", "system_message", "learn"):
+            source = (ROOT / "moose.py").read_text(encoding="utf-8")
+            short = name
+            self.rejects(name, f"def {short}(*args):\n    return 1\n", source, "moose.py")
+
+    def test_cannot_shadow_imports_or_constants(self):
+        self.rejects("re", "def re():\n    return 1\n")
+        self.rejects("LIMIT", "def LIMIT():\n    return 1\n")
+        self.rejects("Thing", "def Thing():\n    return 1\n")
+
+    def test_refuses_risky_code(self):
+        for body in (
+            "import os", "from pathlib import Path", "eval('1')", "exec('1')", "open('x')", "os.remove('x')",
+            "subprocess.run('x')", "getattr(text, 'x')", "text.__class__", "global LIMIT", "sys.modules",
+            "moose_improve.undo", "tavily_key()", "http_get('http://x')", "text.value = 1",
+        ):
+            self.rejects("editable", f"def editable(text):\n    {body}\n")
+
+    def test_keeps_risky_parts_a_function_already_had(self):
+        source = SOURCE + "\n\ndef old():\n    return open('x')\n"
+        self.assertIn("return 2", self.apply("old", "def old():\n    open('x')\n    return 2\n", source))
+
+    def test_refuses_broken_or_mismatched_code(self):
+        self.rejects("editable", "def editable(:\n")
+        self.rejects("editable", "def other():\n    return 1\n")
+        self.rejects("editable", "x = 1\n")
+        self.rejects("editable", "def editable(text):\n    return 1\n\n\ndef extra():\n    return 2\n")
+        self.rejects("editable", "def editable(text):\n    return '\x1b[2J'\n".replace("\\x1b", "\x1b"))
+
+
+class ImproveCodeFlow(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        (self.root / "moose_ui.py").write_text("def show():\n    return 1\n", encoding="utf-8")
+        (self.root / "moose.py").write_text("def ask():\n    return 1\n", encoding="utf-8")
+        run_git(self.root, "init", "-b", "main")
+        run_git(self.root, "config", "user.name", "Test")
+        run_git(self.root, "config", "user.email", "test@example.com")
+        run_git(self.root, "add", "-A")
+        run_git(self.root, "commit", "-m", "start")
+        self.test_runs = 0
+
+    def stub_run(self, passed):
+        def run(copy):
+            self.test_runs += 1
+            return passed, "FAIL: test_x"
+        return run
+
+    def improve(self, ui, passed=True, change=None):
+        change = change or {"file": "moose_ui.py", "name": "show", "code": "def show():\n    return 2\n"}
+        return moose_improve.improve_code(
+            "show 2", ui, lambda prompt, schema: {"changes": [change]}, self.root, self.stub_run(passed)
+        )
+
+    def code(self):
+        return (self.root / "moose_ui.py").read_text(encoding="utf-8")
+
+    def test_applied_after_y_and_tests(self):
+        ui = FakeUI("y")
+        self.assertTrue(self.improve(ui))
+        self.assertIn("return 2", self.code())
+        self.assertEqual(self.test_runs, 1)
+        self.assertIn("Moose improve: code:", run_git(self.root, "log", "-1", "--format=%s"))
+        self.assertEqual(run_git(self.root, "status", "--porcelain"), "")
+
+    def test_nothing_runs_until_approved(self):
+        for answer in ("n", "", "yes"):
+            self.assertFalse(self.improve(FakeUI(answer)))
+        self.assertEqual(self.test_runs, 0)
+        self.assertIn("return 1", self.code())
+
+    def test_diff_is_shown_before_asking(self):
+        ui = FakeUI("n")
+        self.improve(ui)
+        self.assertTrue(ui.diffs)
+
+    def test_failed_tests_throw_it_away(self):
+        self.assertFalse(self.improve(FakeUI("y"), passed=False))
+        self.assertIn("return 1", self.code())
+
+    def test_protected_files_are_refused(self):
+        for file in ("moose_improve.py", "tests/test_moose.py", "persona.json", "../outside.py"):
+            ui = FakeUI("y")
+            self.assertFalse(self.improve(ui, change={"file": file, "name": "x", "code": "def x():\n    return 1\n"}))
+            self.assertEqual(ui.asked, 0)
+
+    def test_undo_takes_it_back(self):
+        self.improve(FakeUI("y"))
+        self.assertTrue(moose_improve.undo(FakeUI(), self.root))
+        self.assertIn("return 1", self.code())
+
+    def test_prompt_contains_no_web_or_memory_text(self):
+        seen = []
+        moose_improve.propose_code("show 2", self.root, lambda prompt, schema: seen.append(prompt))
+        self.assertNotIn("Web results", seen[0])
+        self.assertNotIn("From your memory", seen[0])
 
 
 class ImproveFlow(unittest.TestCase):
