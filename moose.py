@@ -77,6 +77,12 @@ PDF_HEADINGS = (
     (r"i2c.*address|address.*i2c", "slave address"),
     (r"i2c.*address|address.*i2c", "device address"),
 )
+MIN_IMPROVE_WORDS = 3
+IMPROVE_EXAMPLES = (
+    "Tell me what to change in a few words, like:\n"
+    "/improve be more playful and joke a bit\n"
+    "/improve code add a /count command for my memories"
+)
 # Python holds these so /improve, which can only edit persona.json, can't remove them.
 RULES = """Rules:
 - Your name is Moose. You are Moose. The user is not Moose, so don't call them that.
@@ -526,12 +532,35 @@ def ask(memory, history, user_text, on_text=None, on_tool=None):
     return text, learn(memory, user_text, text, source)
 
 
+def improve_research(request, ui):
+    """Let /improve look something up first. Returns (text, source_url), empty if it needn't."""
+    ui.working("Checking whether this needs a search")
+    try:
+        query = plan_search([], request, [])
+        if not query:
+            return "", ""
+        ui.on_tool("searching", query)
+        return look_up(query, request)
+    except (OSError, RuntimeError, ValueError, KeyError) as error:
+        ui.done()
+        ui.info(f"Couldn't search, so I'll carry on without it: {error}")
+        return "", ""
+    finally:
+        ui.done()
+
+
 def protected_command(command, argument, ui):
     """Commands /improve code can't reach, kept out of handle_command so it never touches them."""
-    if command == "/improve" and argument.startswith("code "):
-        moose_improve.improve_code(argument[5:].strip(), ui, ollama_chat)
-    elif command == "/improve" and argument:
-        moose_improve.improve(argument, ui, ollama_json)
+    if command == "/improve":
+        wants_code = argument == "code" or argument.startswith("code ")
+        request = argument[4:].strip() if wants_code else argument
+        research = lambda text: improve_research(text, ui)
+        if len(request.split()) < MIN_IMPROVE_WORDS:
+            ui.info(IMPROVE_EXAMPLES)
+        elif wants_code:
+            moose_improve.improve_code(request, ui, ollama_chat, research=research)
+        else:
+            moose_improve.improve(request, ui, ollama_json, research=research)
     elif command == "/undo":
         moose_improve.undo(ui)
     elif command == "/key" and argument:
@@ -545,16 +574,17 @@ def protected_command(command, argument, ui):
 
 def command_help():
     rows = (
-        ("/notes [words]", "show memory"),
-        ("/forget N", "delete memory N"),
+        ("/notes [word]", "show memory, or search it"),
+        ("/forget <number>", "delete one memory"),
         ("/clear", "forget this chat"),
-        ("/improve WHAT", "change Moose's personality or facts"),
-        ("/improve code WHAT", "change Moose's code based on online coding tutorials"),
+        ("/improve <change>", "change my personality or facts"),
+        ("/improve code <change>", "change my code"),
         ("/undo", "take back the last /improve"),
-        ("/key KEY", "save your Tavily search key"),
+        ("/key <your key>", "save your Tavily search key"),
         ("/quit", "leave"),
     )
-    return "\n".join(f"{command:<20}{meaning}" for command, meaning in rows)
+    table = "\n".join(f"{command:<24}{meaning}" for command, meaning in rows)
+    return f"{table}\n\nDescribe the change in your own words:\n  /improve be more playful and joke a bit\n  /improve code add a /count command for my memories"
 
 
 def handle_command(line, memory, history, ui):

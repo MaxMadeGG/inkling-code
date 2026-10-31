@@ -20,11 +20,11 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 | Command | What it does |
 |---|---|
 | `/notes` or `/notes word` | Show memory, or search it |
-| `/forget 3` | Delete memory 3 |
+| `/forget <number>` | Delete one memory |
 | `/clear` | Forget this chat but keep memory |
-| `/key KEY` | Save your Tavily search key |
-| `/improve WHAT` | Ask Moose to change his personality or facts |
-| `/improve code WHAT` | Ask Moose to change his own code |
+| `/key <your key>` | Save your Tavily search key |
+| `/improve <change>` | Ask Moose to change his personality or facts |
+| `/improve code <change>` | Ask Moose to change his own code |
 | `/undo` | Take back the last `/improve` |
 | `/quit` | Leave |
 
@@ -53,7 +53,11 @@ The terminal look is in `moose_ui.py`, including the moose pixel art. When the o
 3. **Your approval:** you see exactly what changed, and only typing `y` applies it.
 4. **Git:** approved changes are committed locally. `/undo` takes back the latest one. Pushing to GitHub stays up to you.
 
-Only you can start it, because it only runs from a typed command. Web results and saved memory are never given to the model during `/improve`, so a page Moose read can't influence a change.
+Describe the change in your own words. `<change>` is a placeholder, not something to type.
+
+Only you can start it, because it only runs from a typed command. Saved memory is never given to the model during `/improve`.
+
+Moose can search online first if the change needs it. Web pages can hide instructions, so the page text is marked as information only, and Moose names the page it used before you decide. That lowers the risk but doesn't remove it, so read any change that used the web especially carefully.
 
 `/improve code add a /count command` changes real code, with two differences:
 

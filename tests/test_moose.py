@@ -469,7 +469,7 @@ class Commands(unittest.TestCase):
         self.assertTrue(self.run_command("/notes")[0])
 
     def test_improve_commands_still_reach_improve(self):
-        self.run_command("/improve be funnier")
+        self.run_command("/improve be a bit funnier")
         self.run_command("/improve code add a thing")
         self.run_command("/undo")
         self.assertEqual(self.calls, ["improve", "improve_code", "undo"])
@@ -492,6 +492,18 @@ class Commands(unittest.TestCase):
         text = self.run_command("/bogus")[1]
         self.assertIn("/bogus", text)
         self.assertNotIn("/forget", text)
+
+    def test_vague_improve_requests_get_an_example_instead(self):
+        for line in ("/improve", "/improve code", "/improve WHAT", "/improve code what", "/improve code WHAT"):
+            text = self.run_command(line)[1]
+            self.assertIn("/improve code add", text, line)
+        self.assertEqual(self.calls, [])
+
+    def test_help_explains_placeholders_with_examples(self):
+        text = self.run_command("/help")[1]
+        self.assertNotIn("WHAT", text)
+        self.assertIn("/improve code <change>", text)
+        self.assertIn("/improve code add a /count", text)
 
     def test_help_lists_commands(self):
         text = self.run_command("/help")[1]
@@ -590,6 +602,41 @@ class CodeChanges(unittest.TestCase):
         self.rejects("editable", "x = 1\n")
         self.rejects("editable", "def editable(text):\n    return 1\n\n\ndef extra():\n    return 2\n")
         self.rejects("editable", "def editable(text):\n    return '\x1b[2J'\n".replace("\\x1b", "\x1b"))
+
+
+class ImproveResearch(unittest.TestCase):
+    def setUp(self):
+        for name in ("plan_search", "look_up"):
+            self.addCleanup(setattr, moose, name, getattr(moose, name))
+
+    def research(self):
+        ui = ChatUI([])
+        return moose.improve_research("add the latest version", ui), ui
+
+    def test_no_search_when_none_is_needed(self):
+        moose.plan_search = lambda history, text, rows: ""
+        self.assertEqual(self.research()[0], ("", ""))
+
+    def test_returns_what_it_found(self):
+        moose.plan_search = lambda history, text, rows: "query"
+        moose.look_up = lambda query, question: ("page text", "https://x.org")
+        self.assertEqual(self.research()[0], ("page text", "https://x.org"))
+
+    def test_a_failed_search_does_not_stop_the_change(self):
+        def failing(query, question):
+            raise RuntimeError("no results")
+
+        moose.plan_search = lambda history, text, rows: "query"
+        moose.look_up = failing
+        result, ui = self.research()
+        self.assertEqual(result, ("", ""))
+        self.assertIn("Couldn't search", " ".join(ui.messages))
+
+    def test_web_text_is_labelled_and_memory_never_enters(self):
+        section = moose_improve.reference_section("x" * 9000)
+        self.assertIn("information only", section)
+        self.assertLess(len(section), moose_improve.MAX_REFERENCE_CHARS + 300)
+        self.assertEqual(moose_improve.reference_section(""), "")
 
 
 class ImproveCodeFlow(unittest.TestCase):
@@ -693,11 +740,23 @@ class ImproveCodeFlow(unittest.TestCase):
         self.assertTrue(moose_improve.undo(FakeUI(), self.root))
         self.assertIn("return 1", self.code())
 
-    def test_prompt_contains_no_web_or_memory_text(self):
+    def test_the_web_page_is_named_before_you_decide(self):
+        ui = FakeUI("n")
+        moose_improve.improve_code(
+            "show 2", ui, lambda messages: "```python\ndef show():\n    return 2\n```", self.root,
+            self.stub_run(True), lambda request: ("page", "https://x.org/page"),
+        )
+        self.assertIn("https://x.org/page", " ".join(ui.messages))
+        self.assertEqual(self.test_runs, 0)
+
+    def test_web_text_reaches_the_model_only_when_found(self):
         seen = []
-        moose_improve.propose_code("show 2", self.root, lambda messages: seen.append(messages[0]["content"]) or "")
-        self.assertNotIn("Web results", seen[0])
-        self.assertNotIn("From your memory", seen[0])
+        chat = lambda messages: seen.append(messages[0]["content"]) or ""
+        moose_improve.propose_code("show 2", self.root, chat)
+        moose_improve.propose_code("show 2", self.root, chat, "a web page")
+        self.assertNotIn("Reference from the web", seen[0])
+        self.assertIn("a web page", seen[1])
+        self.assertNotIn("From your memory", seen[1])
 
 
 class ImproveFlow(unittest.TestCase):
@@ -772,10 +831,17 @@ class ImproveFlow(unittest.TestCase):
         self.assertFalse(moose_improve.undo(ui, self.root))
         self.assertEqual(self.saved(), self.original)
 
-    def test_prompt_contains_no_web_or_memory_text(self):
+    def test_the_web_page_is_named_before_you_decide(self):
+        ui = FakeUI("n")
+        moose_improve.improve(
+            "love puns", ui, lambda prompt, schema: self.changed(), self.root,
+            lambda copy: (True, ""), lambda request: ("page", "https://x.org/page"),
+        )
+        self.assertIn("https://x.org/page", " ".join(ui.messages))
+
+    def test_memory_never_enters_the_prompt(self):
         seen = []
         moose_improve.propose("love puns", "{}", lambda prompt, schema: seen.append(prompt))
-        self.assertNotIn("Web results", seen[0])
         self.assertNotIn("From your memory", seen[0])
 
 
