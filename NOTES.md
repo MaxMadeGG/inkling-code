@@ -16,6 +16,7 @@ Where the project stands and why it works this way. Start here in a new session.
 | `moose.py` | Chat, memory, search, PDF reading, commands, safety rules |
 | `moose_ui.py` | Terminal look, input box, key reading |
 | `moose_improve.py` | `/improve` and `/undo` |
+| `moose_pet.py` | The desktop moose, opened with `moosepet` |
 | `persona.json` | Personality and facts, which `/improve` can edit |
 | `tests/test_moose.py` | Decides whether a change survives |
 
@@ -31,12 +32,16 @@ Where the project stands and why it works this way. Start here in a new session.
 - **`/improve` may search the web:** Made chose this and accepted the risk. Saved memory stays out of it.
 - **Key reading uses console events:** `msvcrt` can't tell arrow keys from a typed à.
 - **Tavily for search:** free with no card when chosen. DuckDuckGo blocks scripts and shouldn't be bypassed, and Bing returned unrelated pages.
+- **The desktop moose calls `moose.ask`:** it has to stay the same hardware and software expert, so it never gets its own prompt or rules. Its jokes are fixed lines in Python, and chat answers aren't made funnier.
+- **The desktop moose uses `tkinter`:** that keeps Moose free of new packages. Pixel art suits it because window transparency gives hard edges.
 
 ## Lessons from testing
 
 - Try `/improve` with the real model and approval forced on. Trials found it replacing the chat function with `pass`, making unrelated edits and inventing methods, while the tests passed.
 - A hostile fake web page made the model try to read the key. Only the code checks stopped it, so don't weaken them.
 - Unit tests passed while real arrow keys were broken. Check terminal changes with screenshots of a real console, in a window that doesn't take focus.
+- Tk only creates the real window the first time it's shown, so setting no-activate earlier silently does nothing. That let the pet steal focus for about 3.6 seconds. `never_take_focus` shows each window once, invisibly and off screen, first.
+- Check pet focus from a separate process that watches the foreground window. A check inside the pet can't be trusted, and synthetic mouse events can collide with real mouse movement.
 - Keep non-ASCII out of PowerShell test scripts. PowerShell 5.1 misreads them, which caused a false corruption bug.
 - Commits starting `Moose improve:` were approved by Made, so ask before reverting them.
 - There is no `gh` CLI on this PC. Use plain git.
@@ -45,6 +50,7 @@ Where the project stands and why it works this way. Start here in a new session.
 
 - Tavily has never been tested live, because no key has been added yet. Add one with `/key`, then try a real datasheet search.
 - Windows Terminal and very narrow windows are untested.
+- The desktop moose stays on the main screen, shows over fullscreen apps and games, and can only be dropped, not thrown. Next ideas: tripping, Llama-written comments, and window-title jokes (title only, never the screen).
 - A real clipboard paste and the Ollama error message haven't been checked in a real console.
 - `command_improve_code` in `moose.py` is an unused function from an approved change. It's harmless.
 - `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.

@@ -1,6 +1,6 @@
 # Moose
 
-A local AI assistant for hardware projects. It runs Llama 3.1 through Ollama, keeps notes, and looks things up online. It needs Ollama, Python and the small `pypdf` package, which `setup.bat` installs.
+A local AI assistant for hardware and software projects. It runs Llama 3.1 through Ollama, keeps notes, and looks things up online. It needs Ollama, Python and the small `pypdf` package, which `setup.bat` installs.
 
 ## Setup
 
@@ -31,6 +31,17 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 In the input box, the arrow keys, Home, End and Delete work. Up brings back earlier messages, Esc clears the box, and Ctrl+C clears it or, if it's empty, quits. `/help` closes on the next Enter.
 
 Memory is in `data/memory.db`. Back that file up to keep what Moose knows.
+
+## Desktop moose
+
+Type `moosepet` in a terminal, or double-click `moosepet.bat`, and a pixel moose drops onto your taskbar. It's the same Moose: same memory, web search, datasheet reading and safety rules.
+
+- **Left-click** opens the chat bubble, and Esc or the X closes it.
+- **Drag and let go** to drop it.
+- **Right-click** shows the menu. "Send Moose home" closes it.
+- It falls asleep after 3 minutes without mouse or keyboard use, and wakes when you come back.
+
+Commands like `/improve` and `/notes` stay in the terminal. The moose never takes your keyboard focus unless you click it to chat. It stays on the main screen.
 
 ## How it works
 
