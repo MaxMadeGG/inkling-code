@@ -40,6 +40,8 @@ WHITE = "#ffffff"
 SNORE = "#3f6fb0"
 
 PAPER = "#fff6e5"
+FIELD = "#fffdf8"
+HINT = "#8a7358"
 INK = "#3a2412"
 WARNING = "#b3261e"
 
@@ -333,10 +335,7 @@ class Chat:
         close.pack(side="right")
         close.bind("<Button-1>", lambda _: self.hide())
 
-        self.status = tk.Label(window, text="", anchor="w", bg=PAPER, fg=INK, font=("Segoe UI", 9, "italic"))
-        self.entry = tk.Entry(window, bg=WHITE, fg=INK, relief="flat", font=("Segoe UI", 10), insertbackground=INK)
-        self.entry.pack(side="bottom", fill="x", ipady=5)
-        self.status.pack(side="bottom", fill="x")
+        self.build_input(window)
 
         body = tk.Frame(window, bg=PAPER)
         body.pack(fill="both", expand=True)
@@ -351,9 +350,49 @@ class Chat:
         self.text.tag_config("you", font=("Segoe UI", 10, "bold"))
         self.text.tag_config("warning", foreground=WARNING, font=("Segoe UI", 10, "bold"))
 
+        self.add("Ask me about hardware or software.\n")
+
+    def build_input(self, window):
+        size = lambda pixels: round(pixels * self.pet.dpi_scale)
+        bar = tk.Frame(window, bg=PAPER)
+        bar.pack(side="bottom", fill="x")
+        self.status = tk.Label(bar, anchor="w", bg=PAPER, fg=HINT, font=("Segoe UI", 9, "italic"))
+
+        self.box = tk.Frame(bar, bg=ANTLER, padx=size(2), pady=size(2))
+        self.box.pack(fill="x", padx=size(10), pady=(size(4), size(10)))
+        field = tk.Frame(self.box, bg=FIELD)
+        field.pack(fill="x")
+
+        send = tk.Label(field, text="➤", bg=BROWN, fg=PAPER, cursor="hand2", padx=size(10), font=("Segoe UI Symbol", 11))
+        send.pack(side="right", fill="y")
+        send.bind("<Button-1>", lambda _: self.send())
+        send.bind("<Enter>", lambda _: send.configure(bg=DARK))
+        send.bind("<Leave>", lambda _: send.configure(bg=BROWN))
+
+        self.typed = tk.StringVar()
+        self.entry = tk.Entry(
+            field, textvariable=self.typed, bg=FIELD, fg=INK, relief="flat", borderwidth=0,
+            highlightthickness=0, font=("Segoe UI", 10), insertbackground=INK, insertwidth=size(2),
+        )
+        self.entry.pack(side="left", fill="x", expand=True, padx=size(8), ipady=size(6))
+
+        hint = tk.Label(field, text="Ask Moose anything...", bg=FIELD, fg=HINT, cursor="xterm", font=("Segoe UI", 10))
+        hint.bind("<Button-1>", lambda _: self.entry.focus_force())
+        show_hint = lambda *_: hint.place_forget() if self.typed.get() else hint.place(in_=self.entry, x=0, rely=0.5, anchor="w")
+        self.typed.trace_add("write", show_hint)
+        show_hint()
+
         self.entry.bind("<Return>", lambda _: self.send())
         self.entry.bind("<Escape>", lambda _: self.hide())
-        self.add("Ask me about hardware or software.\n")
+        self.entry.bind("<FocusIn>", lambda _: self.box.configure(bg=BROWN))
+        self.entry.bind("<FocusOut>", lambda _: self.box.configure(bg=ANTLER))
+
+    def set_status(self, text):
+        self.status.configure(text=text)
+        if text:
+            self.status.pack(before=self.box, fill="x", padx=round(10 * self.pet.dpi_scale))
+        else:
+            self.status.pack_forget()
 
     @property
     def showing(self):
@@ -399,13 +438,13 @@ class Chat:
             self.add(COMMANDS_NOTE + "\n")
             return
         self.busy = True
-        self.status.configure(text="Thinking...")
+        self.set_status("Thinking...")
         self.answer_start = self.text.index("end-1c")
         self.pet.questions.put(line)
 
     def finish(self, note=""):
         self.busy = False
-        self.status.configure(text=note)
+        self.set_status(note)
         self.clean_answer()
 
     def clean_answer(self):
@@ -423,11 +462,11 @@ class Chat:
         if kind == "text":
             self.add(event[1])
         elif kind == "tool" and event[1] == "searching":
-            self.status.configure(text=f"Searching: {event[2]}")
+            self.set_status(f"Searching: {event[2]}")
         elif kind == "tool" and event[1] == "warning":
             self.add(f"\n{event[2].capitalize()}\n", "warning")
         elif kind == "tool":
-            self.status.configure(text="Saving what I learned...")
+            self.set_status("Saving what I learned...")
         elif kind == "done":
             self.add("\n")
             self.finish("Learned something new." if event[1] else "")
