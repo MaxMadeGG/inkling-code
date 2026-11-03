@@ -350,7 +350,7 @@ class Chat:
         self.text.tag_config("you", font=("Segoe UI", 10, "bold"))
         self.text.tag_config("warning", foreground=WARNING, font=("Segoe UI", 10, "bold"))
 
-        self.add("Ask me about hardware or software.\n")
+        self.add("Chat with me, or ask about hardware or software.\n")
 
     def build_input(self, window):
         size = lambda pixels: round(pixels * self.pet.dpi_scale)

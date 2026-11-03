@@ -1,6 +1,6 @@
 # Moose
 
-A local AI assistant for hardware and software projects. It runs Llama 3.1 through Ollama, keeps notes, and looks things up online. It needs Ollama, Python and the small `pypdf` package, which `setup.bat` installs.
+A local AI chatbot and assistant for hardware and software projects. You can chat with it about anything. It runs Llama 3.1 through Ollama, keeps notes, and looks things up online. It needs Ollama, Python and the small `pypdf` package, which `setup.bat` installs.
 
 ## Setup
 

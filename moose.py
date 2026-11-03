@@ -628,7 +628,7 @@ def answer(memory, history, line, ui):
 
 def repl(memory, ui):
     search = "Web search: Tavily" if tavily_key() else "Web search: basic, /key adds Tavily"
-    ui.banner(["Your local hardware helper", f"{len(memory.recent(10000))} things in memory", search])
+    ui.banner(["Your local chat buddy and hardware helper", f"{len(memory.recent(10000))} things in memory", search])
     history = []
     while True:
         try:
