@@ -38,12 +38,12 @@ Type `moosepet` in a terminal, or double-click `moosepet.bat`, and a pixel moose
 
 - **Left-click** opens the chat bubble, and Esc or the X closes it.
 - **Drag and let go** to drop it.
-- **Right-click** shows the menu. "Send Moose home" closes it.
+- **Send Moose home** closes the moose. It's at the top of the chat bubble and in the right-click menu, and `/quit` in the chat does the same.
 - It falls asleep after 3 minutes without mouse or keyboard use, and wakes when you come back.
 
 To start it automatically at login, put a shortcut to `moose_pet.py` run with `pythonw` in your Startup folder (press Win+R and type `shell:startup`). Delete the shortcut to stop that.
 
-Commands like `/improve` and `/notes` stay in the terminal. The moose never takes your keyboard focus unless you click it to chat. It stays on the main screen.
+All the commands work in the chat bubble too, `/improve` included: type `y` in the box to approve a change. The moose never takes your keyboard focus unless you click it to chat. It stays on the main screen.
 
 ## How it works
 

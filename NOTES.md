@@ -33,6 +33,7 @@ Where the project stands and why it works this way. Start here in a new session.
 - **Key reading uses console events:** `msvcrt` can't tell arrow keys from a typed à.
 - **Tavily for search:** free with no card when chosen. DuckDuckGo blocks scripts and shouldn't be bypassed, and Bing returned unrelated pages.
 - **The desktop moose calls `moose.ask`:** it has to stay the same hardware and software expert, so it never gets its own prompt or rules. Its jokes are fixed lines in Python, and chat answers aren't made funnier.
+- **The desktop moose runs commands through `moose.handle_command`:** a `PetUI` in `moose_pet.py` turns the terminal's output into chat-bubble events, and `confirm` waits for the next typed line, so `/improve` keeps its typed-`y` approval.
 - **The desktop moose uses `tkinter`:** that keeps Moose free of new packages. Pixel art suits it because window transparency gives hard edges.
 
 ## Lessons from testing

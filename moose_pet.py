@@ -58,7 +58,6 @@ WAKING = (
     "Who pressed reset?",
     "Brownout. Back now.",
 )
-COMMANDS_NOTE = "Commands like /improve and /notes live in the terminal. Type Moose there."
 
 
 def paint(legs=(0, 0, 0, 0), drop=0, nod=0, eye="open", splay=0, lying=False, dots=0, snore=0):
@@ -235,13 +234,50 @@ class Body:
         return "blink" if self.ticks % 70 < 3 else "stand"
 
 
+class PetUI:
+    """Lets the terminal's commands, /improve included, talk through the chat bubble."""
+
+    def __init__(self, questions, events):
+        self.questions, self.events = questions, events
+
+    def info(self, text):
+        self.events.put(("info", text))
+
+    def panel(self, title, text):
+        self.events.put(("panel", text))
+
+    def diff(self, lines):
+        self.events.put(("panel", "\n".join(lines)))
+
+    def working(self, label):
+        self.events.put(("status", f"{label}..."))
+
+    def done(self):
+        self.events.put(("status", ""))
+
+    def confirm(self, question):
+        self.events.put(("confirm", question))
+        return self.questions.get().strip().lower()
+
+    def on_tool(self, kind, detail):
+        if kind == "searching":
+            self.working(f"Searching: {detail}")
+
+    def stopped(self):
+        self.done()
+
+
 def brain(questions, events):
     """Answer questions one at a time. Memory stays on this thread, as SQLite requires."""
     memory = moose.Memory(moose.DATA_DIR / "memory.db")
     history = []
+    ui = PetUI(questions, events)
     while True:
         line = questions.get()
         try:
+            if line.startswith("/"):
+                events.put(("finished",) if moose.handle_command(line, memory, history, ui) else ("quit",))
+                continue
             _, learned = moose.ask(
                 memory,
                 history,
@@ -334,6 +370,11 @@ class Chat:
         close = tk.Label(top, text=" ✕ ", bg=INK, fg=PAPER, cursor="hand2", font=("Segoe UI", 10))
         close.pack(side="right")
         close.bind("<Button-1>", lambda _: self.hide())
+        home = tk.Label(top, text=" Send Moose home ", bg=INK, fg=ANTLER, cursor="hand2", font=("Segoe UI", 9))
+        home.pack(side="right")
+        home.bind("<Button-1>", lambda _: self.pet.root.destroy())
+        home.bind("<Enter>", lambda _: home.configure(fg=PAPER))
+        home.bind("<Leave>", lambda _: home.configure(fg=ANTLER))
 
         self.build_input(window)
 
@@ -350,7 +391,11 @@ class Chat:
         self.text.tag_config("you", font=("Segoe UI", 10, "bold"))
         self.text.tag_config("warning", foreground=WARNING, font=("Segoe UI", 10, "bold"))
 
-        self.add("Chat with me, or ask about hardware or software.\n")
+        self.text.tag_config("info", foreground=HINT)
+        self.text.tag_config("mono", font=("Consolas", 9))
+        self.confirming = False
+
+        self.add("Chat with me, or ask about hardware or software. /help lists the commands.\n")
 
     def build_input(self, window):
         size = lambda pixels: round(pixels * self.pet.dpi_scale)
@@ -430,15 +475,17 @@ class Chat:
 
     def send(self):
         line = self.entry.get().strip()
-        if not line or self.busy:
+        if not line or (self.busy and not self.confirming):
             return
         self.entry.delete(0, "end")
         self.add(f"\n{line}\n", "you")
-        if line.startswith("/"):
-            self.add(COMMANDS_NOTE + "\n")
+        if self.confirming:
+            self.confirming = False
+            self.set_status("")
+            self.pet.questions.put(line)
             return
         self.busy = True
-        self.set_status("Thinking...")
+        self.set_status("Working..." if line.startswith("/") else "Thinking...")
         self.answer_start = self.text.index("end-1c")
         self.pet.questions.put(line)
 
@@ -467,6 +514,20 @@ class Chat:
             self.add(f"\n{event[2].capitalize()}\n", "warning")
         elif kind == "tool":
             self.set_status("Saving what I learned...")
+        elif kind == "info":
+            self.add(f"{event[1]}\n", "info")
+        elif kind == "panel":
+            self.add(f"{event[1]}\n", "mono")
+        elif kind == "status":
+            self.set_status(event[1])
+        elif kind == "confirm":
+            self.confirming = True
+            self.set_status(event[1])
+            self.add(f"{event[1]}\n", "warning")
+        elif kind == "finished":
+            self.finish()
+        elif kind == "quit":
+            self.pet.root.destroy()
         elif kind == "done":
             self.add("\n")
             self.finish("Learned something new." if event[1] else "")

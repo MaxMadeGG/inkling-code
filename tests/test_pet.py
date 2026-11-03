@@ -149,6 +149,48 @@ class Brain(unittest.TestCase):
         self.assertEqual(first[0], "error")
 
 
+class Commands(unittest.TestCase):
+    """Slash commands typed in the bubble run the terminal's own command code."""
+
+    def start(self):
+        questions, events = queue.Queue(), queue.Queue()
+        threading.Thread(target=moose_pet.brain, args=(questions, events), daemon=True).start()
+        return questions, events
+
+    def until(self, events, kind):
+        seen = []
+        while not seen or seen[-1][0] != kind:
+            seen.append(events.get(timeout=5))
+        return seen
+
+    def test_help_lists_the_commands(self):
+        with mock.patch("moose.Memory"), mock.patch("moose.ask") as ask:
+            questions, events = self.start()
+            questions.put("/help")
+            seen = self.until(events, "finished")
+        ask.assert_not_called()
+        self.assertIn("/improve", " ".join(str(event) for event in seen))
+
+    def test_quit_closes_the_pet(self):
+        with mock.patch("moose.Memory"):
+            questions, events = self.start()
+            questions.put("/quit")
+            self.assertEqual(events.get(timeout=5), ("quit",))
+
+    def test_confirm_waits_for_the_next_typed_line(self):
+        def improve(request, ui, *args, **kwargs):
+            ui.info("yes" if ui.confirm("Apply this change? (y/N)") == "y" else "no")
+
+        with mock.patch("moose.Memory"), mock.patch("moose_improve.improve", improve), \
+                mock.patch("moose.improve_research", return_value=("", "")):
+            questions, events = self.start()
+            questions.put("/improve be more playful please")
+            self.until(events, "confirm")
+            questions.put("Y")
+            seen = self.until(events, "finished")
+        self.assertIn(("info", "yes"), seen)
+
+
 class Expertise(unittest.TestCase):
     def test_persona_claims_hardware_and_software(self):
         persona = json.loads((Path(__file__).parent.parent / "persona.json").read_text(encoding="utf-8"))
