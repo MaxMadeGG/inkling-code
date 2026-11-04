@@ -4,7 +4,9 @@ Where the project stands and why it works this way. Start here in a new session.
 
 ## Current state
 
-- Runs on `llama3.1:latest` through Ollama. Opened by typing `Moose` in a terminal.
+- Runs on `llama3.1:latest` through Ollama. Opened by typing `Moose` in a terminal, or with Ctrl+Alt+M. That key belongs to `Moose.lnk` in the Start Menu Programs folder, which points at `moose.bat`. It isn't the Startup shortcut, which opens the desktop moose.
+- Python does all arithmetic through a built-in calculator (see Decisions).
+- Keep the name Moose, not Llama: the model underneath has changed before. Llama's license only requires a name starting with "Llama" for a fine-tuned model that is distributed, and none is.
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
 - The name stands for Made Operational Open-Source Self-Experimenting.
 - Moose doesn't mention Claude Code. That was removed on request, and a test enforces it.
