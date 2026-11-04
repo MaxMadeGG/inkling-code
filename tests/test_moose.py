@@ -67,6 +67,69 @@ class SafetyRules(unittest.TestCase):
         self.assertEqual(moose.unsupported_numbers("Version 1.20.0 at 0x3F", web), ["0x3f", "1.20.0"])
 
 
+class Calculator(unittest.TestCase):
+    def test_works_out_sums(self):
+        for expression, result in (
+            ("37 * 49", "1813"),
+            ("0.17 * 240", "40.8"),
+            ("(5 - 2) / 0.020", "150"),
+            ("2^10", "1024"),
+            ("7 × 6", "42"),
+            ("sqrt(2)", "1.414213562"),
+            ("2 * pi * 1000 * 0.000001", "0.006283185307"),
+            ("1 / (2 * pi * sqrt(0.001 * 0.000001))", "5032.92121"),
+            ("factorial(20)", "2432902008176640000"),
+            ("17 // 5 + 17 % 5", "5"),
+            ("-3 ** 2", "-9"),
+        ):
+            self.assertEqual(moose.calculate(expression), result, expression)
+
+    def test_refuses_anything_but_maths(self):
+        for expression in (
+            "__import__('os').system('calc')",
+            "open('data/tavily_key.txt').read()",
+            "(1).__class__",
+            "sqrt.__globals__",
+            "[1, 2]",
+            "'a' * 3",
+            "x + 1",
+            "round(2.5, ndigits=1)",
+            "lambda: 1",
+        ):
+            with self.assertRaises(ValueError, msg=expression):
+                moose.calculate(expression)
+
+    def test_refuses_sums_that_would_hang_or_break(self):
+        for expression in ("9 ** 9 ** 9", "factorial(100000)", "1 / 0", "sqrt(-1)", "(-8) ** 0.5",
+                           "1e308 * 10", "(" * 300 + "1" + ")" * 300):
+            with self.assertRaises(ValueError, msg=expression):
+                moose.calculate(expression)
+
+    def test_bad_sums_are_skipped(self):
+        self.assertEqual(moose.work_out(["2 + 2", "hello", "1/0"]), (["2 + 2 = 4"], ["4"]))
+
+    def test_working_is_shown_with_the_result(self):
+        sums, _ = moose.work_out([{"working": "hours = mAh / mA", "expression": "2200 / 85"}])
+        self.assertEqual(sums, ["hours = mAh / mA: 2200 / 85 = 25.88235294"])
+
+    def test_working_steps_are_not_called_invented(self):
+        sums, steps = moose.work_out(["(12 - 2.1) / 0.015"])
+        self.assertEqual(steps, ["9.9", "660"])
+        answer = "R = (12V - 2.1V) / 0.015A = 9.9V / 0.015A = 660 ohms"
+        self.assertEqual(moose.unsupported_numbers(answer, "\n".join(["12V, 2.1V, 15mA", *sums, *steps])), [])
+
+    def test_results_reach_the_prompt_and_the_ui(self):
+        plan, chat, seen, tools = moose.plan_message, moose.ollama_chat, [], []
+        self.addCleanup(setattr, moose, "plan_message", plan)
+        self.addCleanup(setattr, moose, "ollama_chat", chat)
+        moose.plan_message = lambda history, text, rows: {"query": "", "sums": ["37 * 49"]}
+        moose.ollama_chat = lambda messages, on_text=None: seen.append(messages[-1]["content"]) or "1813"
+        memory = moose.Memory(Path(tempfile.mkdtemp()) / "memory.db")
+        moose.ask(memory, [], "what is 37 times 49?", on_tool=lambda kind, detail: tools.append((kind, detail)))
+        self.assertIn("37 * 49 = 1813", seen[0])
+        self.assertEqual(tools, [("calculating", "37 * 49 = 1813")])
+
+
 class Routing(unittest.TestCase):
     def test_notes(self):
         self.assertEqual(moose.REMEMBER.match("please remember that R3 is 10k")[1], "R3 is 10k")
@@ -231,7 +294,7 @@ class Chatting(unittest.TestCase):
 
     def setUp(self):
         for name, stand_in in (
-            ("plan_search", lambda history, text, rows: ""),
+            ("plan_message", lambda history, text, rows: {"query": "", "sums": []}),
             ("ollama_chat", lambda messages, on_text=None: on_text("A real reply.") or "A real reply."),
         ):
             self.addCleanup(setattr, moose, name, getattr(moose, name))

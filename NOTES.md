@@ -34,6 +34,7 @@ Where the project stands and why it works this way. Start here in a new session.
 - **Tavily for search:** free with no card when chosen. DuckDuckGo blocks scripts and shouldn't be bypassed, and Bing returned unrelated pages.
 - **The desktop moose calls `moose.ask`:** it has to stay the same hardware and software expert, so it never gets its own prompt or rules. Its jokes are fixed lines in Python, and chat answers aren't made funnier.
 - **The desktop moose runs commands through `moose.handle_command`:** a `PetUI` in `moose_pet.py` turns the terminal's output into chat-bubble events, and `confirm` waits for the next typed line, so `/improve` keeps its typed-`y` approval.
+- **Python does the arithmetic:** `plan_message` (the same call that decides on searching) has the model write each calculation as working plus a Python expression. `calculate` works it out by walking the AST (numbers, operators, `math` functions only, with size caps), so nothing is ever run as code. Results go into the prompt and show as `Calculate(...)` lines. Fine-tuning wasn't an option: there's no NVIDIA GPU here.
 - **The desktop moose uses `tkinter`:** that keeps Moose free of new packages. Pixel art suits it because window transparency gives hard edges.
 
 ## Lessons from testing
@@ -46,6 +47,7 @@ Where the project stands and why it works this way. Start here in a new session.
 - Keep non-ASCII out of PowerShell test scripts. PowerShell 5.1 misreads them, which caused a false corruption bug.
 - Commits starting `Moose improve:` were approved by Made, so ask before reverting them.
 - There is no `gh` CLI on this PC. Use plain git.
+- Calculator trial (2026-11-04, real model): it fixes arithmetic, where Llama alone got 4837 x 279, 17.5% of 3460, 8734 / 37 and an LED resistor wrong. Choosing the formula is still Llama's job and it often fails: it skips the sum, writes a wrong one (`14 * 60 + 25 * 1.3` for a print at 130% speed), or leaves out pi. Prompt tuning on one set of questions didn't carry over to new ones, so test with fresh questions.
 
 ## Open items
 
@@ -55,4 +57,4 @@ Where the project stands and why it works this way. Start here in a new session.
 - A real clipboard paste and the Ollama error message haven't been checked in a real console.
 - `command_improve_code` in `moose.py` is an unused function from an approved change. It's harmless.
 - `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.
-- Llama 3.1 is the limit on `/improve code` and on accuracy. Comparing a newer model is the next big improvement.
+- Llama 3.1 is the limit on `/improve code`, on accuracy and on picking maths formulas. Comparing a newer model is the next big improvement, for example Qwen 3 8B, which is stronger at maths, perhaps only for `plan_message`.

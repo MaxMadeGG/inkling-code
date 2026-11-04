@@ -510,6 +510,8 @@ class Chat:
             self.add(event[1])
         elif kind == "tool" and event[1] == "searching":
             self.set_status(f"Searching: {event[2]}")
+        elif kind == "tool" and event[1] == "calculating":
+            self.set_status(f"Calculating: {event[2]}")
         elif kind == "tool" and event[1] == "warning":
             self.add(f"\n{event[2].capitalize()}\n", "warning")
         elif kind == "tool":

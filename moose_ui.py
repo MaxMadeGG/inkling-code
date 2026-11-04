@@ -436,6 +436,9 @@ class ChatUI:
             self.output.write(f"  {GREEN}●{RESET} {BOLD}Search{RESET}{DIM}({detail[:width() - 16]}){RESET}\n")
             self.after_search = True
             self.spinner.start("Reading the results")
+        elif name == "calculating":
+            self.output.write(f"  {GREEN}●{RESET} {BOLD}Calculate{RESET}{DIM}({detail[:width() - 19]}){RESET}\n")
+            self.spinner.start("Thinking")
         elif name == "learning":
             self.spinner.start("Taking notes")
         elif name == "warning":

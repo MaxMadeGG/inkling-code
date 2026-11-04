@@ -4,13 +4,17 @@ Uses only the Python standard library. Talks to a local Ollama server.
 
 Python, not the model, decides when notes are saved and searches are run:
 small models often claim they did those things without doing them.
+Python also does the arithmetic: the model only writes the sums out.
 """
 import argparse
+import ast
 import base64
 import io
 import ipaddress
 import json
 import logging
+import math
+import operator
 import os
 import re
 import socket
@@ -77,6 +81,23 @@ PDF_HEADINGS = (
     (r"i2c.*address|address.*i2c", "slave address"),
     (r"i2c.*address|address.*i2c", "device address"),
 )
+MAX_SUMS = 5
+MAX_SUM_CHARS = 200
+MAX_RESULT_BITS = 20000
+MATHS_CONSTANTS = {"pi": math.pi, "e": math.e, "tau": math.tau}
+MATHS_FUNCTIONS = {
+    name: getattr(math, name)
+    for name in (
+        "sqrt", "cbrt", "exp", "log", "log10", "log2", "sin", "cos", "tan", "asin", "acos", "atan",
+        "atan2", "sinh", "cosh", "tanh", "radians", "degrees", "floor", "ceil", "hypot",
+        "factorial", "gcd", "lcm", "comb", "perm",
+    )
+} | {"abs": abs, "round": round, "min": min, "max": max}
+MATHS_OPERATORS = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod, ast.Pow: operator.pow,
+    ast.USub: operator.neg, ast.UAdd: operator.pos,
+}
 MIN_IMPROVE_WORDS = 3
 IMPROVE_EXAMPLES = (
     "Tell me what to change in a few words, like:\n"
@@ -407,27 +428,138 @@ def ollama_json(prompt, schema):
         return json.loads(json.load(response)["message"]["content"])
 
 
-def plan_search(history, user_text, rows):
-    """Ask the model whether this message needs the web, and what to search for."""
+def plan_message(history, user_text, rows):
+    """Ask the model what this message needs: a web search, and any sums to work out.
+
+    Returns {"query": search query or "", "sums": [maths expressions]}.
+    """
     recent = "\n".join(f"{m['role']}: {m['content'][:300]}" for m in history[-4:])
     known = format_memories(rows) or "nothing"
     prompt = (
         f"Today's date is {date.today().isoformat()}.\n"
         "Decide if answering the message needs a web search.\n"
-        "need_web is false for greetings, chat, simple maths, general coding help, and anything "
-        "the saved memory already answers.\n"
+        "need_web is false for greetings, chat, maths, calculations where the message gives the "
+        "numbers (Ohm's law, LED resistors, battery life, filters), general coding help, and "
+        "anything the saved memory already answers.\n"
         "need_web is true for recent events, versions, prices, datasheet values, pinouts, voltage "
         "limits, and facts you are not certain about.\n"
         "If need_web is true, query is a short search query for it.\n\n"
+        "sums lists every calculation the answer needs, so a calculator can work them out. For "
+        "each one, first write working: the formula in words with units and what the answer's "
+        "unit will be. Then write expression: the same formula as a Python maths expression with "
+        "plain numbers. Use ** for powers and sqrt, log, log10, sin, cos, tan, pi from Python's "
+        "math module. Each expression must give the final answer in one go, with any unit "
+        "conversion written inside it, never a sum that only converts a unit. Only convert units "
+        "when the formula needs it, and check the expression gives the unit the question asks "
+        "for. If the message gives enough numbers to work out the answer, always write the sum.\n"
+        "Common formulas: R = (V supply - V led) / I in amps; P = V**2 / R = I**2 * R = V * I; "
+        "RC cutoff f = 1 / (2 * pi * R * C) with ohms and farads; battery hours = capacity mAh / "
+        "current mA; charge hours = capacity mAh / (charge amps * 1000); total turns = rpm * "
+        "minutes; percent of x = percent / 100 * x.\n"
+        "Leave sums empty when nothing needs calculating.\n\n"
         f"Saved memory:\n{known}\n\nRecent chat:\n{recent or 'none'}\n\nMessage: {user_text}"
     )
     schema = {
         "type": "object",
-        "properties": {"need_web": {"type": "boolean"}, "query": {"type": "string"}},
-        "required": ["need_web", "query"],
+        "properties": {
+            "need_web": {"type": "boolean"},
+            "query": {"type": "string"},
+            "sums": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"working": {"type": "string"}, "expression": {"type": "string"}},
+                    "required": ["working", "expression"],
+                },
+            },
+        },
+        "required": ["need_web", "query", "sums"],
     }
     plan = ollama_json(prompt, schema)
-    return plan["query"].strip() if plan["need_web"] else ""
+    sums = [
+        {"working": str(s.get("working", "")).strip(), "expression": s["expression"].strip()}
+        for s in plan.get("sums", [])
+        if isinstance(s, dict) and isinstance(s.get("expression"), str) and s["expression"].strip()
+    ]
+    return {"query": plan["query"].strip() if plan["need_web"] else "", "sums": sums[:MAX_SUMS]}
+
+
+def plan_search(history, user_text, rows):
+    """Ask the model whether this message needs the web, and what to search for."""
+    return plan_message(history, user_text, rows)["query"]
+
+
+def format_number(number):
+    if isinstance(number, float):
+        if math.isnan(number) or math.isinf(number):
+            raise ValueError("result out of range")
+        if number.is_integer() and abs(number) < 1e15:
+            return str(int(number))
+        return f"{number:.10g}"
+    return str(number)
+
+
+def calculate(expression, steps=None):
+    """Work out a maths expression without running it as code. Raises ValueError if it can't.
+
+    Intermediate results go into steps, if given, so the number check knows they aren't invented.
+    """
+    text = expression.strip().rstrip("=").strip()
+    for old, new in (("^", "**"), ("×", "*"), ("÷", "/"), ("−", "-"), ("π", "pi")):
+        text = text.replace(old, new)
+    if len(text) > MAX_SUM_CHARS:
+        raise ValueError("too long")
+
+    def value(node):
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return node.value
+        if isinstance(node, ast.Name) and node.id in MATHS_CONSTANTS:
+            return MATHS_CONSTANTS[node.id]
+        if isinstance(node, ast.UnaryOp) and type(node.op) in MATHS_OPERATORS:
+            return MATHS_OPERATORS[type(node.op)](value(node.operand))
+        if isinstance(node, ast.BinOp) and type(node.op) in MATHS_OPERATORS:
+            left, right = value(node.left), value(node.right)
+            if isinstance(node.op, ast.Pow) and abs(right) * math.log2(abs(left) + 2) > MAX_RESULT_BITS:
+                raise ValueError("result too big")
+            result = MATHS_OPERATORS[type(node.op)](left, right)
+            if isinstance(result, complex) or (isinstance(result, int) and result.bit_length() > MAX_RESULT_BITS):
+                raise ValueError("result out of range")
+            if steps is not None:
+                steps.append(format_number(result))
+            return result
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.func.id in MATHS_FUNCTIONS and not node.keywords):
+            args = [value(arg) for arg in node.args]
+            if node.func.id in ("factorial", "comb", "perm") and max(args, default=0) > 2000:
+                raise ValueError("result too big")
+            result = MATHS_FUNCTIONS[node.func.id](*args)
+            if steps is not None:
+                steps.append(format_number(result))
+            return result
+        raise ValueError("not a maths expression")
+
+    try:
+        return format_number(value(ast.parse(text, mode="eval").body))
+    except (ArithmeticError, SyntaxError, TypeError, RecursionError) as error:
+        raise ValueError(str(error) or type(error).__name__) from None
+
+
+def work_out(sums):
+    """Work out each sum Python can. Sums are expressions, or {"working", "expression"} dicts.
+
+    Returns (lines like 'percent of x: 0.17 * 240 = 40.8', every step's result).
+    """
+    lines, steps = [], []
+    for item in sums:
+        working, expression = ("", item) if isinstance(item, str) else (item.get("working", ""), item["expression"])
+        found = []
+        try:
+            line = f"{expression.strip()} = {calculate(expression, found)}"
+        except ValueError:
+            continue
+        lines.append(f"{working}: {line}" if working else line)
+        steps += found
+    return lines, steps
 
 
 def look_up(query, question):
@@ -477,8 +609,13 @@ def unsupported_numbers(answer, web_text):
     return sorted(numbers(answer) - numbers(web_text) - numbers(date.today().isoformat()))
 
 
-def build_prompt(user_text, rows, web_text, web_error):
+def build_prompt(user_text, rows, web_text, web_error, sums=()):
     context = [f"Today's date is {date.today().isoformat()}."]
+    if sums:
+        context.append(
+            "Worked out exactly by a calculator. Use these results and don't redo the arithmetic "
+            "yourself. If one doesn't fit the question, ignore it:\n" + "\n".join(sums)
+        )
     if ABOUT_MOOSE.search(user_text):
         facts = [f["fact"] for f in load_persona()["facts"] if re.search(f["when"], user_text, re.IGNORECASE)]
         if facts:
@@ -507,7 +644,11 @@ def ask(memory, history, user_text, on_text=None, on_tool=None):
         return text, 0
 
     rows = memory.search(user_text)
-    query = "" if ABOUT_MOOSE.search(user_text) else plan_search(history, user_text, rows)
+    plan = {"query": "", "sums": []} if ABOUT_MOOSE.search(user_text) else plan_message(history, user_text, rows)
+    query, (sums, steps) = plan["query"], work_out(plan["sums"])
+    if on_tool:
+        for line in sums:
+            on_tool("calculating", line)
     web_text = web_error = source = ""
     if query:
         if on_tool:
@@ -517,12 +658,13 @@ def ask(memory, history, user_text, on_text=None, on_tool=None):
         except (OSError, RuntimeError, ValueError) as error:
             web_error = str(error)
 
-    prompt = build_prompt(user_text, rows, web_text, web_error)
+    prompt = build_prompt(user_text, rows, web_text, web_error, sums)
     text = ollama_chat(history[-MAX_HISTORY:] + [{"role": "user", "content": prompt}], on_text)
     history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": text}]
     if not web_text:
         return text, 0
-    unsupported = unsupported_numbers(text, web_text)
+    # Numbers the user gave, and the calculator's working, are not invented.
+    unsupported = unsupported_numbers(text, "\n".join([web_text, user_text, *sums, *steps]))
     if unsupported:
         if on_tool:
             on_tool("warning", "not in the sources, don't trust: " + ", ".join(unsupported))
