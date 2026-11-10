@@ -59,4 +59,16 @@ Where the project stands and why it works this way. Start here in a new session.
 - A real clipboard paste and the Ollama error message haven't been checked in a real console.
 - `command_improve_code` in `moose.py` is an unused function from an approved change. It's harmless.
 - `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.
-- Llama 3.1 is the limit on `/improve code`, on accuracy and on picking maths formulas. Comparing a newer model is the next big improvement, for example Qwen 3 8B, which is stronger at maths, perhaps only for `plan_message`.
+- Llama 3.1 is the limit on `/improve code`, on accuracy and on picking maths formulas. A smarter model is the next big improvement. Model comparison started 2026-11-10 but isn't finished (see below).
+
+## Model upgrade (in progress, 2026-11-10)
+
+Made asked for Moose to be better at code and smarter. Nothing in the code has changed yet; `MODEL` is still `moose` (Llama 3.1, built from `Modelfile`).
+
+- Hardware: Ryzen 7 7840S, Radeon 780M iGPU, 28 GB RAM. Ollama already runs fully on the GPU through Vulkan (`OLLAMA_VULKAN=1`). Every 8B model runs at about 9 tokens/s, limited by memory speed, so speed won't improve by switching between dense 8B models.
+- Downloaded: `qwen3:8b` and `gpt-oss:20b` (13 GB). Download speed here is about 4-5 MB/s.
+- Qwen3 8B vs Llama 3.1, same questions: Qwen got the 3D-print speed maths right (2 h 40 at 160% = 100 min; Llama said 256), and both got the LED resistor and `=` vs `==` bug. Qwen with `think: false` cut `is_prime` short once. With `think: true` it was right but took 2-4 minutes per answer, which is too slow for chat. Neither noticed that `digitalRead(2)=HIGH` doesn't compile.
+- gpt-oss 20B (mixture of experts, about 3.6B active, so it should be about as fast as an 8B) is the strongest candidate but untested: the benchmark was killed for low system memory while it loaded, with other apps open. Retry with apps closed. Use `think: "low"` or `"medium"`, since gpt-oss takes effort levels, not true/false.
+- Qwen3 30B-A3B (`qwen3:30b-a3b-instruct-2507-q4_K_M`, about 19 GB) was dropped: too slow to download, and likely too big for 28 GB with other apps open. Any leftover `-partial` blob in `~/.ollama/models/blobs` can be deleted.
+- The benchmark script was in a temporary folder and is gone. It sent 5 questions straight to `/api/chat` (temperature 0.3, num_ctx 8192): `is_prime`, the `=` bug, the 160% print time, a 12 V divider with 10k/4.7k (3.84 V, not safe for 3.3 V), and a debounced toggle sketch with millis().
+- Next: if gpt-oss fits in memory, compare it, then switch via `Modelfile` (`FROM` line, rebuild `moose`). Otherwise use Qwen3 8B. A thinking model needs `think` set in `ollama_request` so reasoning doesn't land in the answer. Then update the `model` fact in `persona.json`, the README, and rerun `tests/`. The desktop moose keeps the model loaded, so a 13 GB model there costs RAM all day.
