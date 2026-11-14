@@ -12,8 +12,8 @@ where python >nul 2>nul || (
     exit /b 1
 )
 
-echo Downloading Llama 3.1 (about 5 GB)...
-ollama pull llama3.1:latest || goto failed
+echo Downloading Qwen3 8B (about 5 GB)...
+ollama pull qwen3:8b || goto failed
 
 echo Installing the PDF reader...
 python -m pip install --quiet "pypdf[crypto]" || goto failed

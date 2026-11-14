@@ -405,7 +405,7 @@ def ollama_request(body):
     messages = [system_message()] + body["messages"]
     return urllib.request.Request(
         f"{OLLAMA_URL}/api/chat",
-        data=json.dumps({"model": MODEL, **body, "messages": messages}).encode(),
+        data=json.dumps({"model": MODEL, "think": False, **body, "messages": messages}).encode(),
         headers={"Content-Type": "application/json"},
     )
 

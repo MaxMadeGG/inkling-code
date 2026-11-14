@@ -1,6 +1,6 @@
 # Moose
 
-A local AI chatbot and assistant for hardware and software projects. You can chat with it about anything. It runs Llama 3.1 through Ollama, keeps notes, and looks things up online. It needs Ollama, Python and the small `pypdf` package, which `setup.bat` installs.
+A local AI chatbot and assistant for hardware and software projects. You can chat with it about anything. It runs Qwen3 8B through Ollama, keeps notes, and looks things up online. It needs Ollama, Python and the small `pypdf` package, which `setup.bat` installs.
 
 ## Setup
 
@@ -47,7 +47,7 @@ All the commands work in the chat bubble too, `/improve` included: type `y` in t
 
 ## How it works
 
-Python makes the decisions and Llama only writes the text. Small models can claim to have saved or searched without doing it, so that part is left to code.
+Python makes the decisions and the model only writes the text. Small models can claim to have saved or searched without doing it, so that part is left to code.
 
 - **Notes** are saved by code, not by the model.
 - **Searches** are triggered by code after a quick "does this need the web?" step.

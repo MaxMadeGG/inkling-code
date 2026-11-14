@@ -4,7 +4,7 @@ Where the project stands and why it works this way. Start here in a new session.
 
 ## Current state
 
-- Runs on `llama3.1:latest` through Ollama. Opened by typing `Moose` in a terminal, or with Ctrl+Alt+M. That key belongs to `Moose.lnk` in the Start Menu Programs folder, which points at `moose.bat`. It isn't the Startup shortcut, which opens the desktop moose.
+- Runs on `qwen3:8b` through Ollama (switched from Llama 3.1 on 2026-11-14). `ollama_request` sends `"think": False`, because Qwen3 otherwise thinks for minutes before answering. Opened by typing `Moose` in a terminal, or with Ctrl+Alt+M. That key belongs to `Moose.lnk` in the Start Menu Programs folder, which points at `moose.bat`. It isn't the Startup shortcut, which opens the desktop moose.
 - Python does all arithmetic through a built-in calculator (see Decisions).
 - Keep the name Moose, not Llama: the model underneath has changed before. Llama's license only requires a name starting with "Llama" for a fine-tuned model that is distributed, and none is.
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
@@ -61,14 +61,10 @@ Where the project stands and why it works this way. Start here in a new session.
 - `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.
 - Llama 3.1 is the limit on `/improve code`, on accuracy and on picking maths formulas. A smarter model is the next big improvement. Model comparison started 2026-11-10 but isn't finished (see below).
 
-## Model upgrade (in progress, 2026-11-10)
+## Model upgrade (done 2026-11-14)
 
-Made asked for Moose to be better at code and smarter. Nothing in the code has changed yet; `MODEL` is still `moose` (Llama 3.1, built from `Modelfile`).
+Made chose Qwen3 8B over gpt-oss:20b because it's smaller and the laptop needed disk space; gpt-oss was deleted untested. DeepSeek was discussed and skipped: the full models are far too big, and the small R1 distills are Qwen/Llama models that always think (too slow for chat).
 
-- Hardware: Ryzen 7 7840S, Radeon 780M iGPU, 28 GB RAM. Ollama already runs fully on the GPU through Vulkan (`OLLAMA_VULKAN=1`). Every 8B model runs at about 9 tokens/s, limited by memory speed, so speed won't improve by switching between dense 8B models.
-- Downloaded: `qwen3:8b` and `gpt-oss:20b` (13 GB). Download speed here is about 4-5 MB/s.
-- Qwen3 8B vs Llama 3.1, same questions: Qwen got the 3D-print speed maths right (2 h 40 at 160% = 100 min; Llama said 256), and both got the LED resistor and `=` vs `==` bug. Qwen with `think: false` cut `is_prime` short once. With `think: true` it was right but took 2-4 minutes per answer, which is too slow for chat. Neither noticed that `digitalRead(2)=HIGH` doesn't compile.
-- gpt-oss 20B (mixture of experts, about 3.6B active, so it should be about as fast as an 8B) is the strongest candidate but untested: the benchmark was killed for low system memory while it loaded, with other apps open. Retry with apps closed. Use `think: "low"` or `"medium"`, since gpt-oss takes effort levels, not true/false.
-- Qwen3 30B-A3B (`qwen3:30b-a3b-instruct-2507-q4_K_M`, about 19 GB) was dropped: too slow to download, and likely too big for 28 GB with other apps open. Any leftover `-partial` blob in `~/.ollama/models/blobs` can be deleted.
-- The benchmark script was in a temporary folder and is gone. It sent 5 questions straight to `/api/chat` (temperature 0.3, num_ctx 8192): `is_prime`, the `=` bug, the 160% print time, a 12 V divider with 10k/4.7k (3.84 V, not safe for 3.3 V), and a debounced toggle sketch with millis().
-- Next: if gpt-oss fits in memory, compare it, then switch via `Modelfile` (`FROM` line, rebuild `moose`). Otherwise use Qwen3 8B. A thinking model needs `think` set in `ollama_request` so reasoning doesn't land in the answer. Then update the `model` fact in `persona.json`, the README, and rerun `tests/`. The desktop moose keeps the model loaded, so a 13 GB model there costs RAM all day.
+- Earlier comparison: Qwen3 got the 160% print-time maths right where Llama said 256 min; with thinking off it once cut `is_prime` short. Live check after the switch: model fact and print maths right, 2-8 s per answer, no `<think>` text leaking.
+- `llama3.1:latest` (4.9 GB) is still downloaded as a fallback: change `FROM` in `Modelfile` back and rerun `ollama create moose -f Modelfile`. Delete it with `ollama rm llama3.1` once Qwen has proven itself.
+- Restart the desktop moose to pick up the new model.

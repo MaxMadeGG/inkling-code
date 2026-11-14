@@ -40,10 +40,10 @@ class Persona(unittest.TestCase):
     def test_facts_only_reach_questions_about_moose(self):
         self.assertIn("named Made", moose.build_prompt("who created you?", [], "", ""))
         self.assertIn("@Made-itsMade", moose.build_prompt("what is Made's YouTube channel?", [], "", ""))
-        self.assertIn("Llama 3.1", moose.build_prompt("what model are you built on?", [], "", ""))
+        self.assertIn("Qwen3", moose.build_prompt("what model are you built on?", [], "", ""))
         prompt = moose.build_prompt("what are resistors made of?", [], "", "")
         self.assertNotIn("@Made-itsMade", prompt)
-        self.assertNotIn("Llama", prompt)
+        self.assertNotIn("Qwen", prompt)
 
 
 class SafetyRules(unittest.TestCase):
