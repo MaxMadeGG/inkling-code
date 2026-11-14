@@ -6,7 +6,7 @@ Where the project stands and why it works this way. Start here in a new session.
 
 - Runs on `qwen3:8b` through Ollama (switched from Llama 3.1 on 2026-11-14). `ollama_request` sends `"think": False`, because Qwen3 otherwise thinks for minutes before answering. Opened by typing `Moose` in a terminal, or with Ctrl+Alt+M. That key belongs to `Moose.lnk` in the Start Menu Programs folder, which points at `moose.bat`. It isn't the Startup shortcut, which opens the desktop moose.
 - Python does all arithmetic through a built-in calculator (see Decisions).
-- Keep the name Moose, not Llama: the model underneath has changed before. Llama's license only requires a name starting with "Llama" for a fine-tuned model that is distributed, and none is.
+- Keep the name Moose, not the model's name: the model underneath has changed before (Mistral, Llama 3.1, now Qwen3).
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
 - The name stands for Made Operational Open-Source Self-Experimenting.
 - Moose doesn't mention Claude Code. That was removed on request, and a test enforces it.
@@ -55,16 +55,16 @@ Where the project stands and why it works this way. Start here in a new session.
 
 - Tavily has never been tested live, because no key has been added yet. Add one with `/key`, then try a real datasheet search.
 - Windows Terminal and very narrow windows are untested.
-- The desktop moose stays on the main screen, shows over fullscreen apps and games, and can only be dropped, not thrown. Next ideas: tripping, Llama-written comments, and window-title jokes (title only, never the screen).
+- The desktop moose stays on the main screen, shows over fullscreen apps and games, and can only be dropped, not thrown. Next ideas: tripping, model-written comments, and window-title jokes (title only, never the screen).
 - A real clipboard paste and the Ollama error message haven't been checked in a real console.
 - `command_improve_code` in `moose.py` is an unused function from an approved change. It's harmless.
 - `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.
-- Llama 3.1 is the limit on `/improve code`, on accuracy and on picking maths formulas. A smarter model is the next big improvement. Model comparison started 2026-11-10 but isn't finished (see below).
+- Retest `/improve code` and the maths-formula trial on Qwen3; both were limited by Llama 3.1 before the switch.
 
 ## Model upgrade (done 2026-11-14)
 
 Made chose Qwen3 8B over gpt-oss:20b because it's smaller and the laptop needed disk space; gpt-oss was deleted untested. DeepSeek was discussed and skipped: the full models are far too big, and the small R1 distills are Qwen/Llama models that always think (too slow for chat).
 
 - Earlier comparison: Qwen3 got the 160% print-time maths right where Llama said 256 min; with thinking off it once cut `is_prime` short. Live check after the switch: model fact and print maths right, 2-8 s per answer, no `<think>` text leaking.
-- `llama3.1:latest` (4.9 GB) is still downloaded as a fallback: change `FROM` in `Modelfile` back and rerun `ollama create moose -f Modelfile`. Delete it with `ollama rm llama3.1` once Qwen has proven itself.
+- Llama 3.1 was deleted on 2026-11-14 for disk space, so only `qwen3:8b` is installed (`moose` shares its files, so about 5 GB on disk in total). Everything runs locally; no cloud Qwen.
 - Restart the desktop moose to pick up the new model.
