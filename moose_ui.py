@@ -441,6 +441,8 @@ class ChatUI:
             self.spinner.start("Thinking")
         elif name == "learning":
             self.spinner.start("Taking notes")
+        elif name == "thinking":
+            self.spinner.start("Thinking hard, this can take 5-10 minutes")
         elif name == "warning":
             self.output.write(f"  {YELLOW}! {detail}{RESET}\n")
 

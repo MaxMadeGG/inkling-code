@@ -37,6 +37,8 @@ except ImportError:
 logging.getLogger("pypdf").setLevel(logging.CRITICAL)
 
 MODEL = os.environ.get("MOOSE_MODEL", "moose")
+# Qwen3's recommended settings for thinking mode. Normal chat uses the ones in Modelfile.
+THINK_REQUEST = {"think": True, "options": {"temperature": 0.6, "top_p": 0.95, "top_k": 20}}
 OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 if not OLLAMA_URL.startswith("http"):
     OLLAMA_URL = "http://" + OLLAMA_URL
@@ -410,9 +412,14 @@ def ollama_request(body):
     )
 
 
-def ollama_chat(messages, on_text=None):
+def ollama_chat(messages, on_text=None, think=False):
+    """Stream a reply. think=True lets Qwen3 reason first: much better on code and maths, but minutes slower.
+    Its reasoning arrives in a separate "thinking" field, so only the answer reaches on_text."""
+    body = {"messages": messages, "stream": True}
+    if think:
+        body.update(THINK_REQUEST)
     text = ""
-    with urllib.request.urlopen(ollama_request({"messages": messages, "stream": True}), timeout=900) as response:
+    with urllib.request.urlopen(ollama_request(body), timeout=1800) as response:
         for line in response:
             chunk = json.loads(line).get("message", {}).get("content", "")
             if chunk:
@@ -632,7 +639,7 @@ def build_prompt(user_text, rows, web_text, web_error, sums=()):
     return "\n\n".join(context) + f"\n\nUser message: {user_text}"
 
 
-def ask(memory, history, user_text, on_text=None, on_tool=None):
+def ask(memory, history, user_text, on_text=None, on_tool=None, think=False):
     """Answer one user message, updating history. Returns (text, facts_learned)."""
     note = REMEMBER.match(user_text)
     if note and not user_text.rstrip().endswith("?"):
@@ -659,7 +666,13 @@ def ask(memory, history, user_text, on_text=None, on_tool=None):
             web_error = str(error)
 
     prompt = build_prompt(user_text, rows, web_text, web_error, sums)
-    text = ollama_chat(history[-MAX_HISTORY:] + [{"role": "user", "content": prompt}], on_text)
+    messages = history[-MAX_HISTORY:] + [{"role": "user", "content": prompt}]
+    if think:
+        if on_tool:
+            on_tool("thinking", "this can take 5-10 minutes")
+        text = ollama_chat(messages, on_text, think=True)
+    else:
+        text = ollama_chat(messages, on_text)
     history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": text}]
     if not web_text:
         return text, 0
@@ -718,6 +731,7 @@ def command_help():
     rows = (
         ("/notes [word]", "show memory, or search it"),
         ("/forget <number>", "delete one memory"),
+        ("/think <question>", "think hard first: 5-10 minutes, careful answer"),
         ("/clear", "forget this chat"),
         ("/improve <change>", "change my personality or facts"),
         ("/improve code <change>", "change my code"),
@@ -743,6 +757,10 @@ def handle_command(line, memory, history, ui):
         ui.info(format_memories(memory.search(argument, 20) if argument else memory.recent()) or "Memory is empty.")
     elif command == "/forget" and argument.isdigit():
         ui.info("Forgotten." if memory.delete(int(argument)) else "No memory with that number.")
+    elif command == "/think" and argument:
+        answer(memory, history, argument, ui, think=True)
+    elif command == "/think":
+        ui.info("Put the question after it, like: /think why does my button read twice?")
     elif command == "/help":
         ui.panel("Commands", command_help())
     else:
@@ -750,10 +768,10 @@ def handle_command(line, memory, history, ui):
     return True
 
 
-def answer(memory, history, line, ui):
+def answer(memory, history, line, ui, think=False):
     ui.begin()
     try:
-        _, learned = ask(memory, history, line, on_text=ui.on_text, on_tool=ui.on_tool)
+        _, learned = ask(memory, history, line, on_text=ui.on_text, on_tool=ui.on_tool, think=think)
     except KeyboardInterrupt:
         ui.stopped()
         return

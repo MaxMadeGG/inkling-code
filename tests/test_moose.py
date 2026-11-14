@@ -515,6 +515,10 @@ class Commands(unittest.TestCase):
         self.calls = []
         for name in ("improve", "improve_code", "undo"):
             self.record(name)
+        # Commands that ask the model, like /think, are recorded instead of calling Ollama.
+        original = moose.answer
+        moose.answer = lambda memory, history, line, ui, **kwargs: self.calls.append(("answer", line, kwargs))
+        self.addCleanup(setattr, moose, "answer", original)
 
     def record(self, name):
         original = getattr(moose_improve, name)
@@ -550,6 +554,12 @@ class Commands(unittest.TestCase):
         for command in commands - {"/quit", "/exit"}:
             for line in (command, f"{command} 1", f"{command} word"):
                 self.run_command(line)
+
+    def test_think_asks_with_thinking_on(self):
+        self.run_command("/think why does my button read twice?")
+        self.assertEqual(self.calls, [("answer", "why does my button read twice?", {"think": True})])
+        text = self.run_command("/think")[1]
+        self.assertIn("/think", text)
 
     def test_unknown_commands_do_not_dump_the_help(self):
         text = self.run_command("/bogus")[1]

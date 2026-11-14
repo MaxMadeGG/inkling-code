@@ -21,6 +21,7 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 |---|---|
 | `/notes` or `/notes word` | Show memory, or search it |
 | `/forget <number>` | Delete one memory |
+| `/think question` | Think hard before answering: takes 5-10 minutes, for tricky bugs where a careful answer matters more than speed |
 | `/clear` | Forget this chat but keep memory |
 | `/key <your key>` | Save your Tavily search key |
 | `/improve <change>` | Ask Moose to change his personality or facts |

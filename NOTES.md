@@ -61,6 +61,13 @@ Where the project stands and why it works this way. Start here in a new session.
 - `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.
 - Retest `/improve code` and the maths-formula trial on Qwen3; both were limited by Llama 3.1 before the switch.
 
+## Settings and /think (2026-11-14)
+
+- `Modelfile` uses Qwen3's recommended non-thinking settings (temperature 0.7, top_p 0.8, top_k 20, min_p 0) instead of Llama's temperature 0.3. On the 5 benchmark questions answers were about the same as before, not better; kept because they're the maker's recommendation.
+- `/think question` (terminal and desktop moose) turns Qwen3's thinking on for one answer, with its thinking settings (`THINK_REQUEST` in `moose.py`). The thinking text arrives in a separate field, so it never shows. Benchmark: it fixed the `x = 5` question, where normal mode invented a missing semicolon or brace, but took 4-10 minutes per answer (is_prime 620 s, divider 536 s, Arduino sketch 473 s). The Arduino sketch was still buggy in every mode (normal mode toggles on press and release; thinking mode auto-repeats while held). So /think is for when waiting is fine, not a fix for code quality.
+- Both modes now correctly say `if (digitalRead(2)=HIGH)` doesn't compile; Llama never did.
+- Fine-tuning was ruled out again: no NVIDIA GPU, and amateur fine-tunes make a model worse at general questions.
+
 ## Model upgrade (done 2026-11-14)
 
 Made chose Qwen3 8B over gpt-oss:20b because it's smaller and the laptop needed disk space; gpt-oss was deleted untested. DeepSeek was discussed and skipped: the full models are far too big, and the small R1 distills are Qwen/Llama models that always think (too slow for chat).

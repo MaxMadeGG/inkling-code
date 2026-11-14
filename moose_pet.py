@@ -275,7 +275,10 @@ def brain(questions, events):
     while True:
         line = questions.get()
         try:
-            if line.startswith("/"):
+            think = line.startswith("/think ") and bool(line[7:].strip())
+            if think:
+                line = line[7:].strip()
+            elif line.startswith("/"):
                 events.put(("finished",) if moose.handle_command(line, memory, history, ui) else ("quit",))
                 continue
             _, learned = moose.ask(
@@ -284,6 +287,7 @@ def brain(questions, events):
                 line,
                 on_text=lambda text: events.put(("text", text)),
                 on_tool=lambda kind, detail: events.put(("tool", kind, detail)),
+                think=think,
             )
             events.put(("done", learned))
         except urllib.error.HTTPError as error:
@@ -512,6 +516,8 @@ class Chat:
             self.set_status(f"Searching: {event[2]}")
         elif kind == "tool" and event[1] == "calculating":
             self.set_status(f"Calculating: {event[2]}")
+        elif kind == "tool" and event[1] == "thinking":
+            self.set_status("Thinking hard, this can take 5-10 minutes...")
         elif kind == "tool" and event[1] == "warning":
             self.add(f"\n{event[2].capitalize()}\n", "warning")
         elif kind == "tool":
