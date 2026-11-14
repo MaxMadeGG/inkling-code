@@ -281,6 +281,7 @@ def brain(questions, events):
             elif line.startswith("/"):
                 events.put(("finished",) if moose.handle_command(line, memory, history, ui) else ("quit",))
                 continue
+            history[:] = memory.chat()  # The terminal Moose may have added to it since.
             _, learned = moose.ask(
                 memory,
                 history,
@@ -289,6 +290,7 @@ def brain(questions, events):
                 on_tool=lambda kind, detail: events.put(("tool", kind, detail)),
                 think=think,
             )
+            memory.save_chat(history)
             events.put(("done", learned))
         except urllib.error.HTTPError as error:
             events.put(("error", f"Ollama error {error.code}. If the model is missing, run setup.bat."))

@@ -22,7 +22,7 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 | `/notes` or `/notes word` | Show memory, or search it |
 | `/forget <number>` | Delete one memory |
 | `/think question` | Think hard before answering: takes 5-10 minutes, for tricky bugs where a careful answer matters more than speed |
-| `/clear` | Forget this chat but keep memory |
+| `/clear` | Start a new chat but keep memory. The chat otherwise carries on after closing Moose, and the terminal and desktop moose share it |
 | `/key <your key>` | Save your Tavily search key |
 | `/improve <change>` | Ask Moose to change his personality or facts |
 | `/improve code <change>` | Ask Moose to change his own code |

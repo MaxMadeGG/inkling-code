@@ -508,6 +508,20 @@ class InputBox(unittest.TestCase):
         self.assertLessEqual(max(map(len, lines)), 40)
 
 
+class PlainNumbers(unittest.TestCase):
+    def test_a_plain_number_is_not_shown_as_a_sum(self):
+        lines, _ = moose.work_out([{"working": "one second", "expression": "1"}, "2 * 3"])
+        self.assertEqual(lines, ["2 * 3 = 6"])
+
+
+class SavedChat(unittest.TestCase):
+    def test_chat_survives_a_restart_and_keeps_only_the_latest(self):
+        path = Path(tempfile.mkdtemp()) / "memory.db"
+        messages = [{"role": "user", "content": f"message {i}"} for i in range(moose.MAX_HISTORY + 5)]
+        moose.Memory(path).save_chat(messages)
+        self.assertEqual(moose.Memory(path).chat(), messages[-moose.MAX_HISTORY:])
+
+
 class Commands(unittest.TestCase):
     """A code change that breaks these commands is thrown away."""
 
@@ -554,6 +568,12 @@ class Commands(unittest.TestCase):
         for command in commands - {"/quit", "/exit"}:
             for line in (command, f"{command} 1", f"{command} word"):
                 self.run_command(line)
+
+    def test_clear_also_forgets_the_saved_chat(self):
+        memory = moose.Memory(Path(tempfile.mkdtemp()) / "memory.db")
+        memory.save_chat([{"role": "user", "content": "my board is an ESP32"}])
+        moose.handle_command("/clear", memory, [], FakeUI())
+        self.assertEqual(memory.chat(), [])
 
     def test_think_asks_with_thinking_on(self):
         self.run_command("/think why does my button read twice?")

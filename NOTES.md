@@ -61,6 +61,12 @@ Where the project stands and why it works this way. Start here in a new session.
 - `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.
 - Retest `/improve code` and the maths-formula trial on Qwen3; both were limited by Llama 3.1 before the switch.
 
+## Saved chat (2026-11-14)
+
+- The last `MAX_HISTORY` (12) messages are saved in the `chat` table of `memory.db`, so Moose keeps the conversation after closing, and the terminal and desktop moose share one chat. Each answer reloads it first (`answer` in `moose.py`, `brain` in `moose_pet.py`) because the other one may have added to it. `/clear` empties it. Made asked for this after Moose wrote ESP32 code without knowing the board from earlier messages.
+- Checked with the real model across a simulated restart: it remembered the ESP32, MicroPython and pin 34, and added `atten(ADC.ATTN_11DB)`.
+- Plain numbers from the planning step (Qwen sometimes "calculates" `1 = 1`) are no longer shown as sums.
+
 ## Settings and /think (2026-11-14)
 
 - `Modelfile` uses Qwen3's recommended non-thinking settings (temperature 0.7, top_p 0.8, top_k 20, min_p 0) instead of Llama's temperature 0.3. On the 5 benchmark questions answers were about the same as before, not better; kept because they're the maker's recommendation.

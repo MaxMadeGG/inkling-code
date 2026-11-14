@@ -128,6 +128,16 @@ class Memory:
             "CREATE VIRTUAL TABLE IF NOT EXISTS memory "
             "USING fts5(content, kind UNINDEXED, source UNINDEXED, created UNINDEXED)"
         )
+        self.db.execute("CREATE TABLE IF NOT EXISTS chat (role TEXT, content TEXT)")
+
+    def chat(self):
+        """The current conversation, kept between runs and shared by the terminal and the desktop moose."""
+        return [{"role": r, "content": c} for r, c in self.db.execute("SELECT role, content FROM chat ORDER BY rowid")]
+
+    def save_chat(self, messages):
+        with self.db:
+            self.db.execute("DELETE FROM chat")
+            self.db.executemany("INSERT INTO chat VALUES (?, ?)", [(m["role"], m["content"]) for m in messages[-MAX_HISTORY:]])
 
     def add(self, content, kind="note", source=""):
         content = content.strip()
@@ -560,6 +570,8 @@ def work_out(sums):
     for item in sums:
         working, expression = ("", item) if isinstance(item, str) else (item.get("working", ""), item["expression"])
         found = []
+        if re.fullmatch(r"\s*[-+]?[\d.]+\s*", expression):
+            continue  # A plain number like "1" isn't a sum; showing "1 = 1" just looks silly.
         try:
             line = f"{expression.strip()} = {calculate(expression, found)}"
         except ValueError:
@@ -752,6 +764,7 @@ def handle_command(line, memory, history, ui):
         return False
     if command == "/clear":
         history.clear()
+        memory.save_chat([])
         ui.info("Conversation cleared. Memory is kept.")
     elif command == "/notes":
         ui.info(format_memories(memory.search(argument, 20) if argument else memory.recent()) or "Memory is empty.")
@@ -769,9 +782,11 @@ def handle_command(line, memory, history, ui):
 
 
 def answer(memory, history, line, ui, think=False):
+    history[:] = memory.chat()  # The desktop moose may have added to it since.
     ui.begin()
     try:
         _, learned = ask(memory, history, line, on_text=ui.on_text, on_tool=ui.on_tool, think=think)
+        memory.save_chat(history)
     except KeyboardInterrupt:
         ui.stopped()
         return
@@ -788,7 +803,8 @@ def answer(memory, history, line, ui, think=False):
 
 def repl(memory, ui):
     search = "Web search: Tavily" if tavily_key() else "Web search: basic, /key adds Tavily"
-    ui.banner(["Your local chat buddy and hardware helper", f"{len(memory.recent(10000))} things in memory", search])
+    chat = ", last chat continues" if memory.chat() else ""
+    ui.banner(["Your local chat buddy and hardware helper", f"{len(memory.recent(10000))} things in memory{chat}", search])
     history = []
     while True:
         try:
