@@ -131,7 +131,7 @@ class Memory:
         self.db.execute("CREATE TABLE IF NOT EXISTS chat (role TEXT, content TEXT)")
 
     def chat(self):
-        """The current conversation, kept between runs and shared by the terminal and the desktop moose."""
+        """The current conversation, kept between runs."""
         return [{"role": r, "content": c} for r, c in self.db.execute("SELECT role, content FROM chat ORDER BY rowid")]
 
     def save_chat(self, messages):
@@ -782,7 +782,7 @@ def handle_command(line, memory, history, ui):
 
 
 def answer(memory, history, line, ui, think=False):
-    history[:] = memory.chat()  # The desktop moose may have added to it since.
+    history[:] = memory.chat()
     ui.begin()
     try:
         _, learned = ask(memory, history, line, on_text=ui.on_text, on_tool=ui.on_tool, think=think)

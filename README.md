@@ -22,7 +22,7 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 | `/notes` or `/notes word` | Show memory, or search it |
 | `/forget <number>` | Delete one memory |
 | `/think question` | Think hard before answering: takes 5-10 minutes, for tricky bugs where a careful answer matters more than speed |
-| `/clear` | Start a new chat but keep memory. The chat otherwise carries on after closing Moose, and the terminal and desktop moose share it |
+| `/clear` | Start a new chat but keep memory. The chat otherwise carries on after closing Moose |
 | `/key <your key>` | Save your Tavily search key |
 | `/improve <change>` | Ask Moose to change his personality or facts |
 | `/improve code <change>` | Ask Moose to change his own code |
@@ -32,19 +32,6 @@ You can also ask a single question: `moose.bat what is the ESP32-S3 flash size?`
 In the input box, the arrow keys, Home, End and Delete work. Up brings back earlier messages, Esc clears the box, and Ctrl+C clears it or, if it's empty, quits. `/help` closes on the next Enter.
 
 Memory is in `data/memory.db`. Back that file up to keep what Moose knows.
-
-## Desktop moose
-
-Type `moosepet` in a terminal, or double-click `moosepet.bat`, and a pixel moose drops onto your taskbar. It's the same Moose: same memory, web search, datasheet reading and safety rules.
-
-- **Left-click** opens the chat bubble, and Esc or the X closes it.
-- **Drag and let go** to drop it.
-- **Send Moose home** closes the moose. It's at the top of the chat bubble and in the right-click menu, and `/quit` in the chat does the same.
-- It falls asleep after 3 minutes without mouse or keyboard use, and wakes when you come back.
-
-To start it automatically at login, put a shortcut to `moose_pet.py` run with `pythonw` in your Startup folder (press Win+R and type `shell:startup`). Delete the shortcut to stop that.
-
-All the commands work in the chat bubble too, `/improve` included: type `y` in the box to approve a change. The moose never takes your keyboard focus unless you click it to chat. It stays on the main screen.
 
 ## How it works
 
