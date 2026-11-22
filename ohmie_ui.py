@@ -1,4 +1,4 @@
-"""The terminal look of Moose: banner, input box, thinking animation and wrapped replies."""
+"""The terminal look of Ohmie: banner, input box, thinking animation and wrapped replies."""
 import atexit
 import ctypes
 import ctypes.wintypes
@@ -21,29 +21,27 @@ YELLOW = "\x1b[38;2;230;190;90m"
 RED = "\x1b[38;2;230;110;100m"
 
 PALETTE = {
-    "a": (222, 196, 150),  # antlers
-    "b": (128, 84, 48),  # head
-    "c": (168, 118, 74),  # muzzle
-    "e": (20, 16, 12),  # eyes
+    "a": (205, 127, 50),  # copper omega
+    "e": (20, 16, 12),  # eyes and smile
 }
-MOOSE_TINY = (
-    "a.a.....a.a",
-    ".aaaabaaaa.",
-    "...bebeb...",
-    "....ccc....",
+OHMIE_TINY = (
+    "...aaaaa...",
+    "..a.e.e.a..",
+    "...a...a...",
+    ".aaa...aaa.",
 )
-MOOSE_BIG = (
-    "aa.a.....a.aa",
-    ".aaa.....aaa.",
-    "..aaaa.aaaa..",
-    "....bbbbb....",
-    "....bebeb....",
-    "....bbbbb....",
-    ".....ccc.....",
-    ".....cec.....",
+OHMIE_BIG = (
+    "....aaaaa....",
+    "..aa.....aa..",
+    ".a..e...e..a.",
+    ".a.........a.",
+    "..a.e...e.a..",
+    "...a.eee.a...",
+    "...a.....a...",
+    "aaaa.....aaaa",
 )
 SPINNER = "░▒▓█▓▒"
-THINKING_WORDS = ("Thinking", "Grazing", "Foraging", "Pondering", "Wandering the woods", "Sniffing around")
+THINKING_WORDS = ("Thinking", "Measuring", "Probing", "Pondering", "Tracing the circuit", "Checking the datasheet")
 
 
 def supports_ui():
@@ -282,8 +280,8 @@ class ChatUI:
         atexit.register(self.output.write, SHOW_CURSOR)
 
     def banner(self, facts):
-        sprite = draw_sprite(MOOSE_BIG)
-        text = [f"{BOLD}Welcome to Moose!{RESET}"] + [f"{DIM}{fact}{RESET}" for fact in facts]
+        sprite = draw_sprite(OHMIE_BIG)
+        text = [f"{BOLD}Welcome to Ohmie!{RESET}"] + [f"{DIM}{fact}{RESET}" for fact in facts]
         inner = min(width(), 64) - 2
         self.output.write(f"{DIM}╭{'─' * inner}╮{RESET}\n")
         for index, art in enumerate(sprite):
@@ -391,7 +389,7 @@ class ChatUI:
         self.spinner.stop()
         self.replying = True
         gap = "\n" if self.after_search else ""
-        self.output.write(gap + "".join(f"  {line}\n" for line in draw_sprite(MOOSE_TINY)) + "  ")
+        self.output.write(gap + "".join(f"  {line}\n" for line in draw_sprite(OHMIE_TINY)) + "  ")
         self.column = 2
 
     def flush_word(self):
@@ -465,7 +463,7 @@ class PlainUI:
         print(text)
 
     def banner(self, facts):
-        print("Moose is ready. " + " ".join(facts))
+        print("Ohmie is ready. " + " ".join(facts))
 
     def read_line(self):
         return input("\nYou: ").strip()
@@ -486,7 +484,7 @@ class PlainUI:
         return input(f"{question} ").strip().lower()
 
     def begin(self):
-        print("\nMoose: ", end="", flush=True)
+        print("\nOhmie: ", end="", flush=True)
 
     def on_text(self, chunk):
         print(chunk, end="", flush=True)

@@ -1,3 +1,3 @@
 @echo off
-python "%~dp0moose.py" %*
+python "%~dp0ohmie.py" %*
 if errorlevel 1 pause

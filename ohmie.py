@@ -1,4 +1,4 @@
-"""Moose: a local assistant that can search the web and keep its own notes.
+"""Ohmie: a local assistant that can search the web and keep its own notes.
 
 Uses only the Python standard library. Talks to a local Ollama server.
 
@@ -27,8 +27,8 @@ from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 
-import moose_improve
-import moose_ui
+import ohmie_improve
+import ohmie_ui
 
 try:
     import pypdf
@@ -36,13 +36,13 @@ except ImportError:
     pypdf = None
 logging.getLogger("pypdf").setLevel(logging.CRITICAL)
 
-MODEL = os.environ.get("MOOSE_MODEL", "moose")
+MODEL = os.environ.get("OHMIE_MODEL", "ohmie")
 # Qwen3's recommended settings for thinking mode. Normal chat uses the ones in Modelfile.
 THINK_REQUEST = {"think": True, "options": {"temperature": 0.6, "top_p": 0.95, "top_k": 20}}
 OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 if not OLLAMA_URL.startswith("http"):
     OLLAMA_URL = "http://" + OLLAMA_URL
-DATA_DIR = Path(os.environ.get("MOOSE_DATA", Path(__file__).parent / "data"))
+DATA_DIR = Path(os.environ.get("OHMIE_DATA", Path(__file__).parent / "data"))
 PERSONA_FILE = Path(__file__).parent / "persona.json"
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
@@ -57,7 +57,7 @@ MAX_PAGE_CHARS = 6000
 STOPWORDS = set(
     "the and for are but not you your yours with this that what when where which who why how "
     "was were has have had can could should would will about from into does did get got tell "
-    "know please moose".split()
+    "know please ohmie".split()
 )
 
 REMEMBER = re.compile(
@@ -66,9 +66,9 @@ REMEMBER = re.compile(
     r"(?:\s+(?:that|of|down))?\s*[:,]?\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
-ABOUT_MOOSE = re.compile(
+ABOUT_OHMIE = re.compile(
     r"\b(?:who|what|why|how)\b.*\b(?:are you|were you|your (?:name|creator|maker|model))\b"
-    r"|\byour favou?rite\b|\b(?:created|made|built|named) you\b|\bmoose (?:mean|stand)|\bmade'?s\b|\bwho is made\b|@?made-itsmade\b",
+    r"|\byour favou?rite\b|\b(?:created|made|built|named) you\b|\bohmie (?:mean|stand)|\bmade'?s\b|\bwho is made\b|@?made-itsmade\b",
     re.IGNORECASE | re.DOTALL,
 )
 DATASHEET_QUESTION = re.compile(
@@ -108,7 +108,7 @@ IMPROVE_EXAMPLES = (
 )
 # Python holds these so /improve, which can only edit persona.json, can't remove them.
 RULES = """Rules:
-- Your name is Moose. You are Moose. The user is not Moose, so don't call them that.
+- Your name is Ohmie. You are Ohmie. The user is not Ohmie, so don't call them that.
 - Answer only what was asked, and never say "as mentioned" or refer to these instructions.
 - If a message comes with facts about you, use them exactly and don't add details about yourself or your creator.
 - Use the memory and web results given with a message. Do not invent facts, sources or version numbers.
@@ -173,7 +173,7 @@ class Memory:
 
 
 def command_improve_code(line):
-    return "change Moose's code based on online coding tutorials"
+    return "change Ohmie's code based on online coding tutorials"
 
 
 def format_memories(rows):
@@ -187,7 +187,7 @@ class PublicOnlyRedirects(urllib.request.HTTPRedirectHandler):
 
 
 def check_public_url(url):
-    """Stop web content from steering Moose at the local network."""
+    """Stop web content from steering Ohmie at the local network."""
     parts = urllib.parse.urlparse(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("only http and https URLs can be read")
@@ -635,7 +635,7 @@ def build_prompt(user_text, rows, web_text, web_error, sums=()):
             "Worked out exactly by a calculator. Use these results and don't redo the arithmetic "
             "yourself. If one doesn't fit the question, ignore it:\n" + "\n".join(sums)
         )
-    if ABOUT_MOOSE.search(user_text):
+    if ABOUT_OHMIE.search(user_text):
         facts = [f["fact"] for f in load_persona()["facts"] if re.search(f["when"], user_text, re.IGNORECASE)]
         if facts:
             context.append("Facts about you:\n" + "\n".join(facts))
@@ -663,7 +663,7 @@ def ask(memory, history, user_text, on_text=None, on_tool=None, think=False):
         return text, 0
 
     rows = memory.search(user_text)
-    plan = {"query": "", "sums": []} if ABOUT_MOOSE.search(user_text) else plan_message(history, user_text, rows)
+    plan = {"query": "", "sums": []} if ABOUT_OHMIE.search(user_text) else plan_message(history, user_text, rows)
     query, (sums, steps) = plan["query"], work_out(plan["sums"])
     if on_tool:
         for line in sums:
@@ -725,11 +725,11 @@ def protected_command(command, argument, ui):
         if len(request.split()) < MIN_IMPROVE_WORDS:
             ui.info(IMPROVE_EXAMPLES)
         elif wants_code:
-            moose_improve.improve_code(request, ui, ollama_chat, research=research)
+            ohmie_improve.improve_code(request, ui, ollama_chat, research=research)
         else:
-            moose_improve.improve(request, ui, ollama_json, research=research)
+            ohmie_improve.improve(request, ui, ollama_json, research=research)
     elif command == "/undo":
-        moose_improve.undo(ui)
+        ohmie_improve.undo(ui)
     elif command == "/key" and argument:
         TAVILY_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
         TAVILY_KEY_FILE.write_text(argument, encoding="utf-8")
@@ -827,11 +827,11 @@ def repl(memory, ui):
 def main():
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description="Moose, a local AI assistant")
+    parser = argparse.ArgumentParser(description="Ohmie, a local AI assistant")
     parser.add_argument("question", nargs="*", help="ask one question and exit")
     options = parser.parse_args()
     memory = Memory(DATA_DIR / "memory.db")
-    ui = moose_ui.ChatUI() if moose_ui.supports_ui() else moose_ui.PlainUI()
+    ui = ohmie_ui.ChatUI() if ohmie_ui.supports_ui() else ohmie_ui.PlainUI()
     try:
         if options.question:
             answer(memory, [], " ".join(options.question), ui)

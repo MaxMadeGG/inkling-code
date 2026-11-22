@@ -18,11 +18,11 @@ ollama pull qwen3:8b || goto failed
 echo Installing the PDF reader...
 python -m pip install --quiet "pypdf[crypto]" || goto failed
 
-echo Creating Moose...
-ollama create moose -f Modelfile || goto failed
+echo Creating Ohmie...
+ollama create ohmie -f Modelfile || goto failed
 
 echo.
-echo Done. Double-click moose.bat to start.
+echo Done. Double-click ohmie.bat to start.
 pause
 exit /b 0
 
