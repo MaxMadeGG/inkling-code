@@ -1,11 +1,11 @@
 # Ohmie
 
-A local AI chatbot and assistant for hardware and software projects. You can chat with it about anything. It runs Qwen3 8B through Ollama, keeps notes, and looks things up online. It needs Ollama, Python and the small `pypdf` package, which `setup.bat` installs.
+A local AI chatbot and assistant for hardware and software projects. You can chat with it about anything. It runs Inkling 2 Mini through llama.cpp, keeps notes, and looks things up online. It needs Python, Inkling (see below) and the small `pypdf` package, which `setup.bat` installs.
 
 ## Setup
 
-1. Install [Ollama](https://ollama.com) and [Python](https://python.org).
-2. Double-click `setup.bat`. It downloads about 5 GB.
+1. Install [Python](https://python.org). Put Unsloth's llama.cpp build in `%USERPROFILE%\inkling-test\bin\llama` and `Inkling-2-Mini-UD-Q3_K_XL.gguf` (13.6 GB, from huggingface.co/unsloth/Inkling-2-Mini-GGUF) in `%USERPROFILE%\inkling-test\model`, or point `OHMIE_LLAMA_HOME` somewhere else.
+2. Double-click `setup.bat` to install the PDF reader.
 3. Double-click `ohmie.bat` to chat.
 4. For proper web search, get a free key at [tavily.com](https://tavily.com) and type `/key tvly-yourkey` in Ohmie. Without one, Ohmie falls back to basic search.
 
@@ -21,7 +21,7 @@ You can also ask a single question: `ohmie.bat what is the ESP32-S3 flash size?`
 |---|---|
 | `/notes` or `/notes word` | Show memory, or search it |
 | `/forget <number>` | Delete one memory |
-| `/think question` | Think hard before answering: takes 5-10 minutes, for tricky bugs where a careful answer matters more than speed |
+| `/think question` | Think hard before answering: takes several minutes, for tricky bugs where a careful answer matters more than speed |
 | `/clear` | Start a new chat but keep memory. The chat otherwise carries on after closing Ohmie |
 | `/key <your key>` | Save your Tavily search key |
 | `/improve <change>` | Ask Ohmie to change his personality or facts |
@@ -82,4 +82,4 @@ Run the tests yourself with `python -m unittest discover -s tests`.
 
 ## Changing the model
 
-Change the `FROM` line in `Modelfile`, then run `ollama create ohmie -f Modelfile`.
+Ohmie starts Inkling's llama.cpp server itself (minimized, on port 8001) and stops it when you quit, because it uses about 15 GB of memory. If the server is already running, for example from `start-inkling.bat`, Ohmie uses it and leaves it running. To use another model, change `MODEL_FILE` and `SERVER_ARGS` at the top of `ohmie.py`.

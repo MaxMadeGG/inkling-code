@@ -1,6 +1,7 @@
 """Ohmie: a local assistant that can search the web and keep its own notes.
 
-Uses only the Python standard library. Talks to a local Ollama server.
+Uses only the Python standard library. Talks to Inkling 2 Mini through a local llama.cpp server,
+and starts that server itself when it isn't running.
 
 Python, not the model, decides when notes are saved and searches are run:
 small models often claim they did those things without doing them.
@@ -19,7 +20,9 @@ import os
 import re
 import socket
 import sqlite3
+import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -36,12 +39,17 @@ except ImportError:
     pypdf = None
 logging.getLogger("pypdf").setLevel(logging.CRITICAL)
 
-MODEL = os.environ.get("OHMIE_MODEL", "ohmie")
-# Qwen3's recommended settings for thinking mode. Normal chat uses the ones in Modelfile.
-THINK_REQUEST = {"think": True, "options": {"temperature": 0.6, "top_p": 0.95, "top_k": 20}}
-OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
-if not OLLAMA_URL.startswith("http"):
-    OLLAMA_URL = "http://" + OLLAMA_URL
+SERVER_URL = os.environ.get("OHMIE_SERVER", "http://127.0.0.1:8001").rstrip("/")
+# The llama.cpp build and the model file live outside the repo (about 14 GB).
+LLAMA_HOME = Path(os.environ.get("OHMIE_LLAMA_HOME", Path.home() / "inkling-test"))
+LLAMA_SERVER = LLAMA_HOME / "bin" / "llama" / "llama-server.exe"
+MODEL_FILE = LLAMA_HOME / "model" / "Inkling-2-Mini-UD-Q3_K_XL.gguf"
+# Inkling always thinks a little; "none" keeps that short. -c 16384 ran out of GPU memory on the 780M.
+SERVER_ARGS = ["--jinja", "-ngl", "99", "-c", "8192", "-np", "1", "--port", SERVER_URL.rsplit(":", 1)[-1],
+               "--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0"]
+NORMAL_REQUEST = {"chat_template_kwargs": {"reasoning_effort": "none"}}
+THINK_REQUEST = {"chat_template_kwargs": {"reasoning_effort": "high"}}
+MAX_ANSWER_TOKENS = 4000
 DATA_DIR = Path(os.environ.get("OHMIE_DATA", Path(__file__).parent / "data"))
 PERSONA_FILE = Path(__file__).parent / "persona.json"
 
@@ -413,25 +421,32 @@ def system_message():
     return {"role": "system", "content": "\n".join(load_persona()["personality"]) + "\n\n" + RULES}
 
 
-def ollama_request(body):
+def model_request(body):
     messages = [system_message()] + body["messages"]
     return urllib.request.Request(
-        f"{OLLAMA_URL}/api/chat",
-        data=json.dumps({"model": MODEL, "think": False, **body, "messages": messages}).encode(),
+        f"{SERVER_URL}/v1/chat/completions",
+        data=json.dumps({**NORMAL_REQUEST, "max_tokens": MAX_ANSWER_TOKENS, **body, "messages": messages}).encode(),
         headers={"Content-Type": "application/json"},
     )
 
 
-def ollama_chat(messages, on_text=None, think=False):
-    """Stream a reply. think=True lets Qwen3 reason first: much better on code and maths, but minutes slower.
-    Its reasoning arrives in a separate "thinking" field, so only the answer reaches on_text."""
+def model_chat(messages, on_text=None, think=False):
+    """Stream a reply. think=True lets Inkling reason at length first: more careful, but minutes slower.
+    Its reasoning arrives in a separate "reasoning_content" field, so only the answer reaches on_text."""
     body = {"messages": messages, "stream": True}
     if think:
         body.update(THINK_REQUEST)
     text = ""
-    with urllib.request.urlopen(ollama_request(body), timeout=1800) as response:
-        for line in response:
-            chunk = json.loads(line).get("message", {}).get("content", "")
+    with urllib.request.urlopen(model_request(body), timeout=1800) as response:
+        for raw in response:
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            choice = (json.loads(data).get("choices") or [{}])[0]
+            chunk = choice.get("delta", {}).get("content") or ""
             if chunk:
                 text += chunk
                 if on_text:
@@ -439,10 +454,63 @@ def ollama_chat(messages, on_text=None, think=False):
     return text
 
 
-def ollama_json(prompt, schema):
-    body = {"messages": [{"role": "user", "content": prompt}], "stream": False, "format": schema}
-    with urllib.request.urlopen(ollama_request(body), timeout=900) as response:
-        return json.loads(json.load(response)["message"]["content"])
+def model_json(prompt, schema):
+    body = {
+        "messages": [{"role": "user", "content": prompt}],
+        "stream": False,
+        "response_format": {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}},
+    }
+    with urllib.request.urlopen(model_request(body), timeout=900) as response:
+        return json.loads(json.load(response)["choices"][0]["message"]["content"])
+
+
+def server_ready():
+    try:
+        with urllib.request.urlopen(f"{SERVER_URL}/health", timeout=3) as response:
+            return b"ok" in response.read()
+    except (OSError, ValueError):
+        return False
+
+
+def start_server(ui, wait=180):
+    """Start Inkling's server in a minimized window that doesn't take focus, unless it's already running.
+    Returns the process if Ohmie started it, so it can be stopped on exit to free about 15 GB."""
+    if server_ready():
+        return None
+    if not (LLAMA_SERVER.exists() and MODEL_FILE.exists()):
+        raise FileNotFoundError(f"Inkling isn't installed in {LLAMA_HOME}")
+    ui.info("Starting Inkling, about 15 seconds. It uses about 15 GB of memory, so close Fusion first.")
+    startup = None
+    if sys.platform == "win32":
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 7  # SW_SHOWMINNOACTIVE: minimized, never steals the keyboard.
+    process = subprocess.Popen(
+        [str(LLAMA_SERVER), "-m", str(MODEL_FILE), *SERVER_ARGS],
+        cwd=LLAMA_HOME,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+        startupinfo=startup,
+    )
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        if server_ready():
+            return process
+        if process.poll() is not None:
+            raise RuntimeError("Inkling stopped while loading. Is there enough free memory? Close Fusion and try again.")
+        time.sleep(1)
+    process.terminate()
+    raise RuntimeError("Inkling took too long to start.")
+
+
+def stop_server(process):
+    if process and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
 
 
 def plan_message(history, user_text, rows):
@@ -492,7 +560,7 @@ def plan_message(history, user_text, rows):
         },
         "required": ["need_web", "query", "sums"],
     }
-    plan = ollama_json(prompt, schema)
+    plan = model_json(prompt, schema)
     sums = [
         {"working": str(s.get("working", "")).strip(), "expression": s["expression"].strip()}
         for s in plan.get("sums", [])
@@ -612,7 +680,7 @@ def learn(memory, question, answer, source):
         "properties": {"found": {"type": "boolean"}, "fact": {"type": "string"}},
         "required": ["found", "fact"],
     }
-    result = ollama_json(prompt, schema)
+    result = model_json(prompt, schema)
     if result["found"] and result["fact"].strip():
         memory.add(f"{result['fact'].strip()} (source: {source})", "learned", source)
         return 1
@@ -682,9 +750,9 @@ def ask(memory, history, user_text, on_text=None, on_tool=None, think=False):
     if think:
         if on_tool:
             on_tool("thinking", "this can take 5-10 minutes")
-        text = ollama_chat(messages, on_text, think=True)
+        text = model_chat(messages, on_text, think=True)
     else:
-        text = ollama_chat(messages, on_text)
+        text = model_chat(messages, on_text)
     history += [{"role": "user", "content": user_text}, {"role": "assistant", "content": text}]
     if not web_text:
         return text, 0
@@ -725,9 +793,9 @@ def protected_command(command, argument, ui):
         if len(request.split()) < MIN_IMPROVE_WORDS:
             ui.info(IMPROVE_EXAMPLES)
         elif wants_code:
-            ohmie_improve.improve_code(request, ui, ollama_chat, research=research)
+            ohmie_improve.improve_code(request, ui, model_chat, research=research)
         else:
-            ohmie_improve.improve(request, ui, ollama_json, research=research)
+            ohmie_improve.improve(request, ui, model_json, research=research)
     elif command == "/undo":
         ohmie_improve.undo(ui)
     elif command == "/key" and argument:
@@ -792,11 +860,11 @@ def answer(memory, history, line, ui, think=False):
         return
     except urllib.error.HTTPError as error:
         ui.stopped()
-        ui.info(f"Ollama error {error.code}. If the model is missing, run setup.bat.")
+        ui.info(f"Inkling error {error.code}. Try again, or restart Ohmie.")
         return
     except urllib.error.URLError:
         ui.stopped()
-        ui.info("Can't reach Ollama. Start the Ollama app and try again.")
+        ui.info("Can't reach Inkling. Restart Ohmie to start it again.")
         return
     ui.finish(learned)
 
@@ -833,15 +901,20 @@ def main():
     memory = Memory(DATA_DIR / "memory.db")
     ui = ohmie_ui.ChatUI() if ohmie_ui.supports_ui() else ohmie_ui.PlainUI()
     try:
+        server = start_server(ui)
+    except (OSError, RuntimeError) as error:
+        sys.exit(str(error))
+    try:
         if options.question:
             answer(memory, [], " ".join(options.question), ui)
         else:
             repl(memory, ui)
     except urllib.error.HTTPError as error:
-        sys.exit(f"Ollama error {error.code}: {error.read().decode(errors='replace')}\nRun setup.bat first.")
+        sys.exit(f"Inkling error {error.code}: {error.read().decode(errors='replace')}")
     except urllib.error.URLError:
-        sys.exit("Can't reach Ollama. Start the Ollama app and try again.")
-
+        sys.exit("Can't reach Inkling. Restart Ohmie to start it again.")
+    finally:
+        stop_server(server)
 
 if __name__ == "__main__":
     main()

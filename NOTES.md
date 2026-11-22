@@ -4,11 +4,11 @@ Where the project stands and why it works this way. Start here in a new session.
 
 ## Current state
 
-- **2026-11-22: no model installed.** Made deleted `qwen3:8b` and `ohmie` from Ollama and removed the desktop ohmie (`ohmie_pet.py`, `ohmiepet.bat`, its test and the Startup shortcut) as not useful. Inkling 2 Mini (Unsloth GGUF, run with Unsloth's llama.cpp build in `C:/Users/lucie/inkling-test`) is being tried; Ollama can't load it yet. Made plans to replace Ollama with something of their own later. Ohmie won't answer until it's pointed at a model again.
+- **Runs on Inkling 2 Mini (since 2026-11-22)** through Unsloth's llama.cpp build (b12588-mix, Vulkan), not Ollama: Ollama can't load Inkling yet. `start_server` in `ohmie.py` starts `llama-server` minimized from `%USERPROFILE%\inkling-test` (`OHMIE_LLAMA_HOME`), waits for `/health`, and `stop_server` closes it on exit to free about 15 GB; an already-running server is used and left alone. Requests use the OpenAI-style `/v1/chat/completions` (`model_request`, `model_chat` streaming, `model_json` with `response_format` json_schema). The desktop pet was removed the same day as not useful; Qwen3 8B was deleted.
 
-- Runs on `qwen3:8b` through Ollama (switched from Llama 3.1 on 2026-11-14). `ollama_request` sends `"think": False`, because Qwen3 otherwise thinks for minutes before answering. Opened by typing `Ohmie` in a terminal, or with Ctrl+Alt+O. That key belongs to `Ohmie.lnk` in the Start Menu Programs folder, which points at `ohmie.bat`.
+- Inkling can't fully stop thinking: `reasoning_effort: none` (template kwarg) only keeps it short, so answers take about 30 s to 3 min at about 6 tokens/s on the 780M. `/think` sets it to `high`. `-c 16384` crashed with Vulkan out of memory, so the context is 8192. Opened by typing `Ohmie` in a terminal, or with Ctrl+Alt+O (`Ohmie.lnk` in the Start Menu Programs folder, pointing at `ohmie.bat`).
 - Python does all arithmetic through a built-in calculator (see Decisions).
-- Keep the name Ohmie, not the model's name: the model underneath has changed before (Mistral, Llama 3.1, now Qwen3).
+- Keep the name Ohmie, not the model's name: the model underneath has changed before (Mistral, Llama 3.1, Qwen3, now Inkling 2 Mini).
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
 - The name Ohmie comes from the ohm (resistance) and sounds like homie. Inkling 2 Mini picked it from a shortlist on 2026-11-22, replacing Moose (and its acronym). The repo was MaxMadeGG/MooseAI and the folder `C:/Users/lucie/moose` before that.
 - Ohmie doesn't mention Claude Code. That was removed on request, and a test enforces it.

@@ -157,7 +157,7 @@ def warn_about_source(ui, source):
         ui.info(f"This change used {source}. Web pages can hide instructions, so check it carefully.")
 
 
-def propose(request, current, ollama_json, reference=""):
+def propose(request, current, model_json, reference=""):
     prompt = (
         "You are editing your own settings file. Return the whole file as JSON, changing only "
         "what the request asks for.\n"
@@ -166,14 +166,14 @@ def propose(request, current, ollama_json, reference=""):
         "against the user's question, and fact, the text you are given when it matches.\n\n"
         f"Current file:\n{current}{reference_section(reference)}\n\nRequest: {request}"
     )
-    return ollama_json(prompt, PERSONA_SCHEMA)
+    return model_json(prompt, PERSONA_SCHEMA)
 
 
 def persona_text(persona):
     return json.dumps(persona, indent=2, ensure_ascii=False) + "\n"
 
 
-def improve(request, ui, ollama_json, root=ROOT, tests=run_tests, research=None):
+def improve(request, ui, model_json, root=ROOT, tests=run_tests, research=None):
     """Returns True if a change was applied."""
     try:
         if git(root, "status", "--porcelain"):
@@ -186,7 +186,7 @@ def improve(request, ui, ollama_json, root=ROOT, tests=run_tests, research=None)
             reference, source = research(request) if research else ("", "")
             ui.working("Working on a change")
             try:
-                persona = propose(request, current, ollama_json, reference)
+                persona = propose(request, current, model_json, reference)
                 validate_persona(persona)
                 updated = persona_text(persona)
                 target.write_text(updated, encoding="utf-8")
@@ -371,7 +371,7 @@ def functions_in_reply(reply, root):
     return changes
 
 
-def propose_code(request, root, ollama_chat, reference=""):
+def propose_code(request, root, model_chat, reference=""):
     shown = code_context(root, request)
     prompt = (
         "Here is Python code from a chat program. Rewrite the whole function that needs this change, "
@@ -381,13 +381,13 @@ def propose_code(request, root, ollama_chat, reference=""):
         f"uses.\n\n```python\n{shown}\n```{reference_section(reference)}\n\nChange: {request}"
     )
     try:
-        return functions_in_reply(ollama_chat([{"role": "user", "content": prompt}]), root)
+        return functions_in_reply(model_chat([{"role": "user", "content": prompt}]), root)
     except ValueError as error:
         retry = f"{prompt}\n\nYour last reply failed with: {error}. Write the complete function."
-        return functions_in_reply(ollama_chat([{"role": "user", "content": retry}]), root)
+        return functions_in_reply(model_chat([{"role": "user", "content": retry}]), root)
 
 
-def improve_code(request, ui, ollama_chat, root=ROOT, tests=run_tests, research=None):
+def improve_code(request, ui, model_chat, root=ROOT, tests=run_tests, research=None):
     """Returns True if a code change was applied. Nothing the model wrote runs without a typed y."""
     try:
         if git(root, "status", "--porcelain"):
@@ -398,7 +398,7 @@ def improve_code(request, ui, ollama_chat, root=ROOT, tests=run_tests, research=
             reference, source = research(request) if research else ("", "")
             ui.working("Writing the code")
             try:
-                changes = propose_code(request, root, ollama_chat, reference)
+                changes = propose_code(request, root, model_chat, reference)
             finally:
                 ui.done()
             warn_about_source(ui, source)

@@ -1,4 +1,4 @@
-﻿"""These run without Ollama or the internet. /improve throws a change away if they fail."""
+﻿"""These run without the model or the internet. /improve throws a change away if they fail."""
 import ast
 import json
 import os
@@ -119,11 +119,11 @@ class Calculator(unittest.TestCase):
         self.assertEqual(ohmie.unsupported_numbers(answer, "\n".join(["12V, 2.1V, 15mA", *sums, *steps])), [])
 
     def test_results_reach_the_prompt_and_the_ui(self):
-        plan, chat, seen, tools = ohmie.plan_message, ohmie.ollama_chat, [], []
+        plan, chat, seen, tools = ohmie.plan_message, ohmie.model_chat, [], []
         self.addCleanup(setattr, ohmie, "plan_message", plan)
-        self.addCleanup(setattr, ohmie, "ollama_chat", chat)
+        self.addCleanup(setattr, ohmie, "model_chat", chat)
         ohmie.plan_message = lambda history, text, rows: {"query": "", "sums": ["37 * 49"]}
-        ohmie.ollama_chat = lambda messages, on_text=None: seen.append(messages[-1]["content"]) or "1813"
+        ohmie.model_chat = lambda messages, on_text=None: seen.append(messages[-1]["content"]) or "1813"
         memory = ohmie.Memory(Path(tempfile.mkdtemp()) / "memory.db")
         ohmie.ask(memory, [], "what is 37 times 49?", on_tool=lambda kind, detail: tools.append((kind, detail)))
         self.assertIn("37 * 49 = 1813", seen[0])
@@ -295,7 +295,7 @@ class Chatting(unittest.TestCase):
     def setUp(self):
         for name, stand_in in (
             ("plan_message", lambda history, text, rows: {"query": "", "sums": []}),
-            ("ollama_chat", lambda messages, on_text=None: on_text("A real reply.") or "A real reply."),
+            ("model_chat", lambda messages, on_text=None: on_text("A real reply.") or "A real reply."),
         ):
             self.addCleanup(setattr, ohmie, name, getattr(ohmie, name))
             setattr(ohmie, name, stand_in)
@@ -309,13 +309,13 @@ class Chatting(unittest.TestCase):
 
     def test_conversation_is_remembered_between_messages(self):
         seen = []
-        original = ohmie.ollama_chat
+        original = ohmie.model_chat
 
         def recording(messages, on_text=None):
             seen.append(messages)
             return original(messages, on_text)
 
-        ohmie.ollama_chat = recording
+        ohmie.model_chat = recording
         ohmie.repl(self.memory, ChatUI(["first message", "second message", "/quit"]))
         self.assertIn("first message", json.dumps(seen[1]))
 
@@ -324,14 +324,14 @@ class Chatting(unittest.TestCase):
         ohmie.repl(self.memory, ui)
         self.assertEqual(self.memory.recent()[0][2], "R3 is 10k")
 
-    def test_losing_ollama_does_not_end_the_chat(self):
+    def test_losing_the_model_does_not_end_the_chat(self):
         def unreachable(messages, on_text=None):
             raise ohmie.urllib.error.URLError("refused")
 
-        ohmie.ollama_chat = unreachable
+        ohmie.model_chat = unreachable
         ui = ChatUI(["hello", "/quit"])
         ohmie.repl(self.memory, ui)
-        self.assertIn("Ollama", " ".join(ui.messages))
+        self.assertIn("Inkling", " ".join(ui.messages))
         self.assertEqual(ui.lines, [])
 
     def test_commands_and_chat_mix(self):
@@ -529,7 +529,7 @@ class Commands(unittest.TestCase):
         self.calls = []
         for name in ("improve", "improve_code", "undo"):
             self.record(name)
-        # Commands that ask the model, like /think, are recorded instead of calling Ollama.
+        # Commands that ask the model, like /think, are recorded instead of calling the model.
         original = ohmie.answer
         ohmie.answer = lambda memory, history, line, ui, **kwargs: self.calls.append(("answer", line, kwargs))
         self.addCleanup(setattr, ohmie, "answer", original)
