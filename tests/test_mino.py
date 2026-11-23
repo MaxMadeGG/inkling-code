@@ -40,10 +40,11 @@ class Persona(unittest.TestCase):
     def test_facts_only_reach_questions_about_mino(self):
         self.assertIn("named Made", mino.build_prompt("who created you?", [], "", ""))
         self.assertIn("@Made-itsMade", mino.build_prompt("what is Made's YouTube channel?", [], "", ""))
-        self.assertIn("Qwen3", mino.build_prompt("what model are you built on?", [], "", ""))
+        self.assertIn("Inkling 2 Mini", mino.build_prompt("what model are you built on?", [], "", ""))
         prompt = mino.build_prompt("what are resistors made of?", [], "", "")
         self.assertNotIn("@Made-itsMade", prompt)
         self.assertNotIn("Qwen", prompt)
+        self.assertNotIn("Inkling", prompt)
 
 
 class SafetyRules(unittest.TestCase):

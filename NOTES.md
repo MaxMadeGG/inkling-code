@@ -10,7 +10,7 @@ Where the project stands and why it works this way. Start here in a new session.
 - Python does all arithmetic through a built-in calculator (see Decisions).
 - Keep the name Mino, not the model's name: the model underneath has changed before (Mistral, Llama 3.1, Qwen3, now Inkling 2 Mini).
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
-- Renamed to Mino on 2026-11-23 (Made's choice). Before that it was Ohmie (2026-11-22, from the ohm; repo MaxMadeGG/OhmieAI, folder `C:/Users/lucie/ohmie`, Ctrl+Alt+O) and Moose (repo MaxMadeGG/MooseAI, folder `C:/Users/lucie/moose`). `/undo` still accepts `Moose improve:` and `Ohmie improve:` commits.
+- Renamed to Mino on 2026-11-23 (Made's choice). Before that it was Ohmie (2026-11-22, from the ohm; repo MaxMadeGG/OhmieAI (now MinoAI), folder `C:/Users/lucie/ohmie`, Ctrl+Alt+O) and Moose (repo MaxMadeGG/MooseAI, folder `C:/Users/lucie/moose`). `/undo` still accepts `Moose improve:` and `Ohmie improve:` commits.
 - Mino doesn't mention Claude Code. That was removed on request, and a test enforces it.
 
 ## Files
