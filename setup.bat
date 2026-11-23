@@ -7,8 +7,8 @@ where python >nul 2>nul || (
     exit /b 1
 )
 
-echo Installing the PDF reader...
-python -m pip install --quiet "pypdf[crypto]" || goto failed
+echo Installing the PDF reader and the app window...
+python -m pip install --quiet "pypdf[crypto]" pywebview || goto failed
 
 echo.
 echo Done. Inkling itself goes in %USERPROFILE%\inkling-test, see README. Double-click mino.bat to start.

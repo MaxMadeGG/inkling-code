@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mino</title>
+<style>
+  :root {
+    --bg: #1c1b1a; --side: #151413; --panel: #262422; --line: #33302d; --text: #ece7e1; --dim: #9a938b;
+    --copper: #cd7f32; --copper-soft: rgba(205,127,50,.16); --green: #6ebe78; --yellow: #e6be5a; --red: #e66e64;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.55 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  #app { display: flex; height: 100%; }
+
+  /* Sidebar */
+  #side { width: 260px; flex: none; background: var(--side); display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+  #brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 10px; font-weight: 600; font-size: 17px; }
+  #brand canvas { width: 32px; height: 20px; image-rendering: pixelated; }
+  #new { margin: 6px 12px 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; text-align: left; display: flex; gap: 8px; align-items: center; }
+  #new:hover { background: var(--panel); }
+  #chats { flex: 1; overflow-y: auto; padding: 0 8px; }
+  .chat { display: flex; align-items: center; border-radius: 8px; padding: 7px 10px; cursor: pointer; color: #cfc8c0; font-size: 14px; }
+  .chat:hover { background: #201e1c; }
+  .chat.active { background: var(--panel); color: var(--text); }
+  .chat .t { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .chat .pdf { color: var(--copper); font-size: 11px; margin-left: 6px; }
+  .chat .del { visibility: hidden; color: var(--dim); padding: 0 4px; font-size: 16px; line-height: 1; }
+  .chat:hover .del { visibility: visible; }
+  .chat .del:hover { color: var(--red); }
+  #status { padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--dim); display: flex; gap: 8px; align-items: flex-start; }
+  #status .dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; flex: none; background: var(--yellow); animation: pulse 1.2s infinite; }
+  #status.ready .dot { background: var(--green); animation: none; }
+  #status.error .dot { background: var(--red); animation: none; }
+  #retry { display: none; margin-top: 6px; color: var(--copper); text-decoration: underline; padding: 0; font-size: 13px; }
+  #status.error #retry { display: block; }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  /* Main */
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
+  #scroll { flex: 1; overflow-y: auto; }
+  #messages { max-width: 780px; margin: 0 auto; padding: 28px 24px 12px; }
+  #empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; }
+  #empty canvas { width: 104px; height: 64px; image-rendering: pixelated; }
+  #empty h1 { font-weight: 600; font-size: 24px; margin: 4px 0 8px; }
+  #suggestions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 620px; width: 100%; }
+  .suggestion { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; text-align: left; color: #d6cfc7; font-size: 14px; }
+  .suggestion:hover { background: var(--panel); border-color: #48433e; }
+
+  .msg { margin: 0 0 22px; }
+  .msg.user { display: flex; justify-content: flex-end; }
+  .msg.user .bubble { background: var(--panel); border-radius: 18px; padding: 9px 15px; max-width: 80%; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.mino { display: flex; gap: 12px; }
+  .msg.mino > canvas { width: 26px; height: 16px; image-rendering: pixelated; margin-top: 5px; flex: none; }
+  .msg.mino .body { flex: 1; min-width: 0; }
+  .tool { font-size: 13px; color: var(--dim); margin: 0 0 6px; display: flex; gap: 6px; }
+  .tool b { color: var(--copper); font-weight: 600; }
+  .tool.warning, .tool.warning b { color: var(--yellow); }
+  .note { font-size: 13px; color: var(--dim); margin-top: 6px; }
+  .note.error { color: var(--red); }
+  .waiting { color: var(--dim); font-size: 14px; }
+  .waiting::after { content: "▍"; color: var(--copper); animation: pulse 1s infinite; margin-left: 4px; }
+
+  .md p { margin: 0 0 10px; }
+  .md p:last-child { margin-bottom: 0; }
+  .md h1, .md h2, .md h3, .md h4 { margin: 16px 0 8px; font-size: 16px; }
+  .md h1 { font-size: 19px; } .md h2 { font-size: 17px; }
+  .md ul, .md ol { margin: 0 0 10px; padding-left: 24px; }
+  .md li { margin: 2px 0; }
+  .md a { color: #e0a060; }
+  .md code { background: #2e2b28; border-radius: 5px; padding: 1px 5px; font: 13.5px Consolas, "Cascadia Mono", monospace; }
+  .md hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
+  .md table { border-collapse: collapse; margin: 0 0 12px; font-size: 14px; display: block; overflow-x: auto; }
+  .md th, .md td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; }
+  .md th { background: #24221f; }
+  .code { background: #121110; border: 1px solid var(--line); border-radius: 10px; margin: 0 0 12px; overflow: hidden; }
+  .code .head { display: flex; justify-content: space-between; padding: 5px 12px; font-size: 12px; color: var(--dim); background: #1a1917; }
+  .code .head button { font-size: 12px; color: var(--dim); }
+  .code .head button:hover { color: var(--text); }
+  .code pre { margin: 0; padding: 12px 14px; overflow-x: auto; font: 13.5px/1.5 Consolas, "Cascadia Mono", monospace; }
+  .code pre code { background: none; padding: 0; }
+
+  /* Composer */
+  #composer { max-width: 780px; width: 100%; margin: 0 auto; padding: 0 24px 18px; }
+  #box { background: var(--panel); border: 1px solid #3a3633; border-radius: 18px; padding: 10px 10px 8px 14px; }
+  #box:focus-within { border-color: #57504a; }
+  #attachment { display: none; margin-bottom: 8px; }
+  #attachment.on { display: inline-flex; align-items: center; gap: 8px; background: var(--copper-soft); color: #f0c49a; border-radius: 8px; padding: 4px 6px 4px 10px; font-size: 13px; }
+  #attachment button { color: #f0c49a; font-size: 15px; line-height: 1; padding: 0 4px; }
+  #input { width: 100%; background: none; border: 0; outline: 0; resize: none; color: var(--text); font: inherit; max-height: 220px; min-height: 26px; padding: 2px 0; overflow-y: hidden; }
+  #input::placeholder { color: #7d766f; }
+  #tools { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .pill { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; font-size: 13px; color: #cfc8c0; }
+  .pill:hover { background: #2e2b28; }
+  .pill.on { background: var(--copper-soft); border-color: var(--copper); color: #f0c49a; }
+  .pill svg { width: 15px; height: 15px; }
+  #hint { font-size: 12px; color: var(--dim); flex: 1; padding-left: 6px; }
+  #send { width: 34px; height: 34px; border-radius: 50%; background: var(--copper); color: #1c1b1a; display: grid; place-items: center; }
+  #send:disabled { background: #4a4541; cursor: default; }
+  #send svg { width: 17px; height: 17px; }
+  #foot { text-align: center; font-size: 12px; color: #6f6962; margin-top: 8px; }
+
+  #drop { display: none; position: absolute; inset: 12px; border: 2px dashed var(--copper); border-radius: 18px; background: rgba(28,27,26,.92);
+    align-items: center; justify-content: center; font-size: 18px; color: #f0c49a; z-index: 5; pointer-events: none; }
+  #drop.on { display: flex; }
+  #toast { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); background: #3a2422; color: #f3c7c2; padding: 8px 14px; border-radius: 10px; font-size: 14px; display: none; z-index: 6; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: #3a3633; border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div id="brand"><canvas class="sprite"></canvas>Mino</div>
+    <button id="new"><span style="font-size:18px;line-height:1">+</span> New chat</button>
+    <div id="chats"></div>
+    <div id="status"><span class="dot"></span><div><div id="statusText">Starting…</div><button id="retry">Retry</button></div></div>
+  </aside>
+  <main id="main">
+    <div id="scroll"><div id="messages"></div></div>
+    <div id="composer">
+      <div id="box">
+        <div id="attachment"><span>📄 <span id="pdfName"></span></span><button id="unattach" title="Remove PDF">×</button></div>
+        <textarea id="input" rows="1" placeholder="Ask Mino anything…"></textarea>
+        <div id="tools">
+          <button class="pill" id="attach" title="Attach a datasheet PDF to this chat">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9"/></svg>PDF</button>
+          <button class="pill" id="think" title="Think hard first: slower (5-10 minutes) but more careful">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0012 3z"/></svg>Think</button>
+          <span id="hint"></span>
+          <button id="send" title="Send (Enter)"></button>
+        </div>
+      </div>
+      <div id="foot">Mino runs on your laptop with Inkling 2 Mini. Check important numbers.</div>
+    </div>
+    <div id="drop">Drop a PDF to attach it to this chat</div>
+    <div id="toast"></div>
+  </main>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const SEND_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+const STOP_ICON = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';
+const TOOL_LABELS = { searching: "Searching", calculating: "Calculating", thinking: "Thinking hard", learning: "Saving what I learned", reading: "Reading PDF", warning: "Careful" };
+
+let api, S = { chats: [], chat: null, status: "loading", busy: false, think: false, sprite: [], palette: {}, words: ["Thinking"] };
+let live = null;  // The answer being written: {chat, el, text, started, timer}
+
+/* ---------- small helpers ---------- */
+const esc = s => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function drawSprite(canvas, scale) {
+  const rows = S.sprite; if (!rows.length) return;
+  canvas.width = rows[0].length * scale; canvas.height = rows.length * scale;
+  const g = canvas.getContext("2d");
+  rows.forEach((row, y) => [...row].forEach((k, x) => { if (S.palette[k]) { g.fillStyle = S.palette[k]; g.fillRect(x * scale, y * scale, scale, scale); } }));
+  return canvas;
+}
+const sprite = scale => drawSprite(document.createElement("canvas"), scale);
+function toast(text) { const t = $("toast"); t.textContent = text; t.style.display = "block"; clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 4000); }
+const nearBottom = () => { const s = $("scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight < 80; };
+const toBottom = () => { const s = $("scroll"); s.scrollTop = s.scrollHeight; };
+
+/* ---------- markdown (escaped first, so model text can never become HTML) ---------- */
+function inline(text) {
+  return text.split(/(`[^`\n]+`)/).map((part, i) => {
+    if (i % 2) return "<code>" + esc(part.slice(1, -1)) + "</code>";
+    return esc(part).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<]*[^\s<.,;:!?)\]'"])|\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*?)\*/g,
+      (m, label, url, bare, bold, bold2, it) =>
+        url ? `<a href="${url}">${label}</a>` : bare ? `<a href="${bare}">${bare}</a>` :
+        bold || bold2 ? `<strong>${bold || bold2}</strong>` : `<em>${it}</em>`);
+  }).join("");
+}
+function markdown(src) {
+  const lines = src.replace(/\r/g, "").split("\n"), out = [];
+  let para = [], list = null;
+  const flushPara = () => { if (para.length) out.push("<p>" + para.map(inline).join("<br>") + "</p>"); para = []; };
+  const flushList = () => { if (list) out.push(`<${list.type}>` + list.items.map(x => "<li>" + inline(x) + "</li>").join("") + `</${list.type}>`); list = null; };
+  const flush = () => { flushPara(); flushList(); };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], fence = line.match(/^\s*```\s*([\w+#.-]*)/);
+    if (fence) {
+      flush(); const code = [];
+      for (i++; i < lines.length && !/^\s*```\s*$/.test(lines[i]); i++) code.push(lines[i]);
+      out.push(`<div class="code"><div class="head"><span>${esc(fence[1] || "code")}</span><button class="copy">Copy</button></div><pre><code>${esc(code.join("\n"))}</code></pre></div>`);
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      flush();
+      const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => inline(c.trim()));
+      let html = "<table><tr>" + cells(line).map(c => "<th>" + c + "</th>").join("") + "</tr>";
+      for (i += 2; i < lines.length && /^\s*\|/.test(lines[i]); i++) html += "<tr>" + cells(lines[i]).map(c => "<td>" + c + "</td>").join("") + "</tr>";
+      i--; out.push(html + "</table>"); continue;
+    }
+    let m;
+    if ((m = line.match(/^(#{1,4})\s+(.*)/))) { flush(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
+    if (/^\s*([-*_])\s*\1\s*\1[\s\1]*$/.test(line)) { flush(); out.push("<hr>"); continue; }
+    if ((m = line.match(/^\s*(?:[-*•+]|(\d+)[.)])\s+(.*)/))) {
+      flushPara(); const type = m[1] ? "ol" : "ul";
+      if (!list || list.type !== type) { flushList(); list = { type, items: [] }; }
+      list.items.push(m[2]); continue;
+    }
+    if (!line.trim()) { flush(); continue; }
+    if (list && /^\s{2,}\S/.test(line)) { list.items[list.items.length - 1] += " " + line.trim(); continue; }
+    flushList(); para.push(line);
+  }
+  flush();
+  return out.join("");
+}
+
+/* ---------- rendering ---------- */
+function renderChats() {
+  const box = $("chats"); box.innerHTML = "";
+  for (const c of S.chats) {
+    const row = document.createElement("div");
+    row.className = "chat" + (S.chat && c.id === S.chat.id ? " active" : "");
+    row.innerHTML = `<span class="t"></span>${c.pdf ? '<span class="pdf">PDF</span>' : ""}<button class="del" title="Delete chat">×</button>`;
+    row.querySelector(".t").textContent = c.title;
+    row.onclick = () => openChat(c.id);
+    row.querySelector(".del").onclick = e => { e.stopPropagation(); deleteChat(c); };
+    box.appendChild(row);
+  }
+}
+function renderStatus() {
+  $("status").className = S.status;
+  $("statusText").textContent = S.statusText || "";
+  updateComposer();
+}
+function updateComposer() {
+  const send = $("send");
+  send.innerHTML = S.busy ? STOP_ICON : SEND_ICON;
+  send.title = S.busy ? "Stop" : "Send (Enter)";
+  send.disabled = !S.busy && (S.status !== "ready" || !$("input").value.trim());
+  $("think").classList.toggle("on", S.think);
+  $("hint").textContent = S.status === "loading" ? "Inkling is starting…" : S.think ? "Thinking takes 5-10 minutes" : "";
+  const pdf = S.chat && S.chat.pdf;
+  $("attachment").classList.toggle("on", !!pdf);
+  $("pdfName").textContent = pdf || "";
+}
+function showEmpty() {
+  const m = $("messages"); m.innerHTML = "";
+  m.style.height = "100%";
+  const e = document.createElement("div"); e.id = "empty";
+  e.appendChild(sprite(8));
+  e.insertAdjacentHTML("beforeend", "<h1>What are we building today?</h1><div id='suggestions'></div>");
+  for (const s of S.suggestions || []) {
+    const b = document.createElement("button"); b.className = "suggestion"; b.textContent = s;
+    b.onclick = () => { $("input").value = s; send(); };
+    e.querySelector("#suggestions").appendChild(b);
+  }
+  m.appendChild(e);
+}
+function addUser(text) {
+  const m = $("messages"); if ($("empty")) { m.innerHTML = ""; m.style.height = ""; }
+  const d = document.createElement("div"); d.className = "msg user";
+  d.innerHTML = '<div class="bubble"></div>'; d.querySelector(".bubble").textContent = text;
+  m.appendChild(d);
+}
+function addMino(text) {
+  const m = $("messages"); if ($("empty")) { m.innerHTML = ""; m.style.height = ""; }
+  const d = document.createElement("div"); d.className = "msg mino";
+  d.appendChild(sprite(2));
+  d.insertAdjacentHTML("beforeend", '<div class="body"><div class="tools"></div><div class="md"></div><div class="notes"></div></div>');
+  d.querySelector(".md").innerHTML = markdown(text || "");
+  m.appendChild(d);
+  return d;
+}
+function note(el, text, cls) { const n = document.createElement("div"); n.className = "note " + (cls || ""); n.textContent = text; el.querySelector(".notes").appendChild(n); }
+
+/* ---------- actions ---------- */
+async function openChat(id) {
+  if (S.busy && live && live.chat !== id) { toast("Mino is still answering in the other chat."); return; }
+  const r = await api.open_chat(id);
+  S.chat = r.chat;
+  const m = $("messages"); m.innerHTML = ""; m.style.height = "";
+  if (!r.messages.length) showEmpty();
+  for (const msg of r.messages) msg.role === "user" ? addUser(msg.content) : addMino(msg.content);
+  if (live && S.chat && live.chat === S.chat.id) { m.appendChild(live.el); }
+  renderChats(); updateComposer(); toBottom(); $("input").focus();
+}
+function newChat() {
+  if (S.busy) { toast("Wait for Mino to finish, or press Stop."); return; }
+  S.chat = null; showEmpty(); renderChats(); updateComposer(); $("input").focus();
+}
+async function deleteChat(c) {
+  if (S.busy && live && live.chat === c.id) { toast("Stop the answer first."); return; }
+  if (!confirm(`Delete "${c.title}"?`)) return;
+  S.chats = await api.delete_chat(c.id);
+  if (S.chat && S.chat.id === c.id) { S.chat = null; showEmpty(); }
+  renderChats(); updateComposer();
+}
+async function send() {
+  if (S.busy) { api.stop(); return; }
+  const input = $("input"), text = input.value.trim();
+  if (!text || S.status !== "ready") return;
+  const r = await api.send(S.chat ? S.chat.id : null, text, S.think);
+  if (r.error) { toast(r.error); return; }
+  input.value = ""; autosize();
+  S.chats = r.chats; S.chat = S.chats.find(c => c.id === r.chat) || { id: r.chat, title: text, pdf: "" };
+  S.busy = true;
+  addUser(text);
+  const el = addMino("");
+  live = { chat: r.chat, el, text: "", started: Date.now(), word: 0 };
+  const md = el.querySelector(".md");
+  md.innerHTML = '<span class="waiting"></span>';
+  live.timer = setInterval(() => {
+    if (live.text) return;
+    const secs = Math.round((Date.now() - live.started) / 1000);
+    if (secs % 4 === 0) live.word = (live.word + 1) % S.words.length;
+    const w = md.querySelector(".waiting"); if (w) w.textContent = `${S.words[live.word]}… ${secs}s`;
+  }, 1000);
+  renderChats(); updateComposer(); toBottom();
+}
+async function attach() {
+  if (S.busy) { toast("Wait for Mino to finish first."); return; }
+  const r = await api.attach_pdf(S.chat ? S.chat.id : null);
+  attached(r);
+}
+function attached(r) {
+  if (!r) return;
+  if (r.error) { toast(r.error); return; }
+  S.chats = r.chats; S.chat = S.chats.find(c => c.id === r.chat);
+  renderChats(); updateComposer();
+}
+
+/* ---------- events from Python ---------- */
+window.minoEvent = ev => {
+  if (ev.kind === "status") { S.status = ev.state; S.statusText = ev.text; renderStatus(); return; }
+  if (!live || ev.chat !== live.chat) return;
+  const follow = nearBottom();
+  if (ev.kind === "text") {
+    live.text += ev.text;
+    live.el.querySelector(".md").innerHTML = markdown(live.text);
+  } else if (ev.kind === "tool") {
+    const t = document.createElement("div"); t.className = "tool " + ev.name;
+    t.innerHTML = `<b></b><span></span>`;
+    t.querySelector("b").textContent = TOOL_LABELS[ev.name] || ev.name;
+    t.querySelector("span").textContent = ev.detail || "";
+    live.el.querySelector(".tools").appendChild(t);
+  } else if (ev.kind === "done") {
+    clearInterval(live.timer);
+    const w = live.el.querySelector(".waiting"); if (w) w.remove();
+    if (ev.stopped) note(live.el, "Stopped.");
+    if (ev.error) note(live.el, ev.error, "error");
+    if (ev.learned) note(live.el, `Learned ${ev.learned} new fact${ev.learned > 1 ? "s" : ""} for next time.`);
+    const secs = Math.round((Date.now() - live.started) / 1000);
+    if (!ev.error && !ev.stopped) note(live.el, `${secs >= 60 ? Math.floor(secs / 60) + " min " : ""}${secs % 60} s`);
+    S.busy = false; live = null;
+    if (ev.chats) { S.chats = ev.chats; if (S.chat) S.chat = S.chats.find(c => c.id === S.chat.id) || S.chat; }
+    renderChats(); updateComposer();
+  }
+  if (follow) toBottom();
+};
+
+/* ---------- wiring ---------- */
+function autosize() { const i = $("input"); i.style.height = "auto"; i.style.height = Math.min(i.scrollHeight, 220) + "px"; i.style.overflowY = i.scrollHeight > 220 ? "auto" : "hidden"; updateComposer(); }
+$("input").addEventListener("input", autosize);
+$("input").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!S.busy) send(); } });
+$("send").onclick = send;
+$("new").onclick = newChat;
+$("think").onclick = () => { S.think = !S.think; updateComposer(); };
+$("attach").onclick = attach;
+$("retry").onclick = () => api.retry_server();
+$("unattach").onclick = async () => { if (!S.chat) return; S.chats = await api.remove_pdf(S.chat.id); S.chat = S.chats.find(c => c.id === S.chat.id); renderChats(); updateComposer(); };
+document.addEventListener("keydown", e => { if (e.key === "Escape" && S.busy) api.stop(); if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); newChat(); } });
+document.addEventListener("click", e => {
+  const a = e.target.closest("a"); if (a) { e.preventDefault(); api.open_link(a.getAttribute("href")); return; }
+  const c = e.target.closest(".copy");
+  if (c) {
+    const text = c.closest(".code").querySelector("code").textContent, area = document.createElement("textarea");
+    area.value = text; document.body.appendChild(area); area.select(); document.execCommand("copy"); area.remove();
+    c.textContent = "Copied"; setTimeout(() => c.textContent = "Copy", 1500);
+  }
+});
+let dragDepth = 0;
+document.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; $("drop").classList.add("on"); });
+document.addEventListener("dragleave", e => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").classList.remove("on"); } });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => {
+  e.preventDefault(); dragDepth = 0; $("drop").classList.remove("on");
+  const file = e.dataTransfer.files[0]; if (!file) return;
+  if (S.busy) { toast("Wait for Mino to finish first."); return; }
+  if (!/\.pdf$/i.test(file.name)) { toast("Only PDF files can be attached."); return; }
+  const reader = new FileReader();
+  reader.onload = async () => attached(await api.attach_pdf_data(S.chat ? S.chat.id : null, file.name, reader.result));
+  reader.readAsDataURL(file);
+});
+
+window.addEventListener("pywebviewready", async () => {
+  api = window.pywebview.api;
+  const st = await api.state();
+  Object.assign(S, { chats: st.chats, status: st.status, statusText: st.statusText, sprite: st.sprite, palette: st.palette, words: st.words, suggestions: st.suggestions });
+  drawSprite(document.querySelector("#brand canvas"), 3);
+  renderChats(); renderStatus(); showEmpty(); $("input").focus();
+});
+</script>
+</body>
+</html>

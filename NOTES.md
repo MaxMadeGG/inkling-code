@@ -6,12 +6,23 @@ Where the project stands and why it works this way. Start here in a new session.
 
 - **Runs on Inkling 2 Mini (since 2026-11-22)** through Unsloth's llama.cpp build (b12588-mix, Vulkan), not Ollama: Ollama can't load Inkling yet. `start_server` in `mino.py` starts `llama-server` minimized from `%USERPROFILE%\inkling-test` (`MINO_LLAMA_HOME`), waits for `/health`, and `stop_server` closes it on exit to free about 15 GB; an already-running server is used and left alone. Requests use the OpenAI-style `/v1/chat/completions` (`model_request`, `model_chat` streaming, `model_json` with `response_format` json_schema). The desktop pet was removed the same day as not useful; Qwen3 8B was deleted.
 
-- Inkling can't fully stop thinking: `reasoning_effort: none` (template kwarg) only keeps it short, so answers take about 30 s to 3 min at about 6 tokens/s on the 780M. `/think` sets it to `high`. `-c 16384` crashed with Vulkan out of memory, so the context is 8192. Opened by typing `Mino` in a terminal, or with Ctrl+Alt+M (`Mino.lnk` in the Start Menu Programs folder, pointing at `mino.bat`).
+- Inkling can't fully stop thinking: `reasoning_effort: none` (template kwarg) only keeps it short, so answers take about 30 s to 3 min at about 6 tokens/s on the 780M. `/think` sets it to `high`. `-c 16384` crashed with Vulkan out of memory, so the context is 8192. Typing `Mino` in a terminal opens the terminal version. Ctrl+Alt+M (`Mino.lnk` in the Start Menu Programs folder) opens the chat app: `pythonw mino_app.py`, icon `data/mino.ico` (made by `make_icon` from the sprite).
 - Python does all arithmetic through a built-in calculator (see Decisions).
 - Keep the name Mino, not the model's name: the model underneath has changed before (Mistral, Llama 3.1, Qwen3, now Inkling 2 Mini).
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
 - Renamed to Mino on 2026-11-23 (Made's choice). Before that it was Ohmie (2026-11-22, from the ohm; repo MaxMadeGG/OhmieAI (now MinoAI), folder `C:/Users/lucie/ohmie`, Ctrl+Alt+O) and Moose (repo MaxMadeGG/MooseAI, folder `C:/Users/lucie/moose`). `/undo` still accepts `Moose improve:` and `Ohmie improve:` commits.
 - Mino doesn't mention Claude Code. That was removed on request, and a test enforces it.
+
+## The chat app (2026-11-23)
+
+- `mino_app.py` + `app/index.html`: a pywebview window (WebView2, no browser UI), dark, Ollama-like. Made asked for "like an app, no browser". pywebview 6.2.1 + pythonnet 3.2.1 work on Python 3.14.
+- Answers go through the same `mino.ask`, so memory, search, calculator and learning behave as in the terminal. Slash commands are terminal-only.
+- Chats live in `app_chats` / `app_messages` in `memory.db` (the terminal's single `chat` table is separate). Titles come from the first question. `for_model` drops questions that never got an answer so the roles keep alternating.
+- PDF per chat: stored in `data/pdfs/<chat>.pdf`; each question runs `read_pdf` on it and passes the pages to `ask(document=...)`. Not learned from.
+- Stop: `mino.cancel_requests()` blocks new Inkling requests and shuts down the sockets of running ones (closing alone doesn't wake a blocked read on Windows); llama-server drops the work when the connection goes. `allow_requests()` before each answer. Partial answers are saved.
+- The app starts Inkling on open (status dot in the sidebar, Retry on failure) and stops it on close, unless it was already running. One window only (named mutex; a second launch brings the first to the front).
+- Errors go to `data/app.log` (pythonw has no console).
+- Tested with a fake llama-server (streaming + planner JSON) and screenshots via PrintWindow with the window created `focus=False`; not yet tried with the real model.
 
 ## Files
 
@@ -20,6 +31,7 @@ Where the project stands and why it works this way. Start here in a new session.
 | `mino.py` | Chat, memory, search, PDF reading, commands, safety rules |
 | `mino_ui.py` | Terminal look, input box, key reading |
 | `mino_improve.py` | `/improve` and `/undo` |
+| `mino_app.py`, `app/index.html` | The chat window |
 | `persona.json` | Personality and facts, which `/improve` can edit |
 | `tests/test_mino.py` | Decides whether a change survives |
 

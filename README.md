@@ -6,10 +6,14 @@ A local AI chatbot and assistant for hardware and software projects. You can cha
 
 1. Install [Python](https://python.org). Put Unsloth's llama.cpp build in `%USERPROFILE%\inkling-test\bin\llama` and `Inkling-2-Mini-UD-Q3_K_XL.gguf` (13.6 GB, from huggingface.co/unsloth/Inkling-2-Mini-GGUF) in `%USERPROFILE%\inkling-test\model`, or point `MINO_LLAMA_HOME` somewhere else.
 2. Double-click `setup.bat` to install the PDF reader.
-3. Double-click `mino.bat` to chat.
+3. Press Ctrl+Alt+M (or run `pythonw mino_app.py`) for the chat window, or double-click `mino.bat` for the terminal version.
 4. For proper web search, get a free key at [tavily.com](https://tavily.com) and type `/key tvly-yourkey` in Mino. Without one, Mino falls back to basic search.
 
 You can also ask a single question: `mino.bat what is the ESP32-S3 flash size?`
+
+## The chat window
+
+Saved chats in the sidebar, a **PDF** button (or drag a datasheet in) to ask about a PDF in that chat, a **Think** switch for slow careful answers, and Stop (or Esc) while Mino answers. The sidebar shows whether Inkling is loading or ready; closing the window frees its memory. Ctrl+N starts a new chat.
 
 ## Using it
 
