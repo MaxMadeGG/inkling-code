@@ -93,12 +93,19 @@ class Document(unittest.TestCase):
 class SlowServer(BaseHTTPRequestHandler):
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/apply-template":
+            data = b'{"prompt": "hi"}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         try:
             for _ in range(100):
-                chunk = {"choices": [{"delta": {"content": "x"}}]}
+                chunk = {"content": "x"}
                 self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
                 self.wfile.flush()
                 time.sleep(0.1)

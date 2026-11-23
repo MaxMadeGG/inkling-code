@@ -25,7 +25,7 @@ Saved chats in the sidebar, a **PDF** button (or drag a datasheet in) to ask abo
 |---|---|
 | `/notes` or `/notes word` | Show memory, or search it |
 | `/forget <number>` | Delete one memory |
-| `/think question` | Think hard before answering: takes several minutes, for tricky bugs where a careful answer matters more than speed |
+| `/think question` | Think before answering: 1-3 minutes, for code and tricky bugs where a careful answer matters more than speed |
 | `/clear` | Start a new chat but keep memory. The chat otherwise carries on after closing Mino |
 | `/key <your key>` | Save your Tavily search key |
 | `/improve <change>` | Ask Mino to change his personality or facts |

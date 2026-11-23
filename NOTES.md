@@ -13,6 +13,11 @@ Where the project stands and why it works this way. Start here in a new session.
 - Renamed to Mino on 2026-11-23 (Made's choice). Before that it was Ohmie (2026-11-22, from the ohm; repo MaxMadeGG/OhmieAI (now MinoAI), folder `C:/Users/lucie/ohmie`, Ctrl+Alt+O) and Moose (repo MaxMadeGG/MooseAI, folder `C:/Users/lucie/moose`). `/undo` still accepts `Moose improve:` and `Ohmie improve:` commits.
 - Mino doesn't mention Claude Code. That was removed on request, and a test enforces it.
 
+## Speed (2026-11-23)
+
+- Normal answers skip Inkling's thinking: `answer_prompt` renders the chat with `/apply-template` and adds `ANSWER_MARKER` (`<|message_model|><|content_text|>`), then `/completion` (streaming, or with `json_schema` for `model_json`). Inkling has no real off switch: effort "none" still thought 30 s to minutes. Measured on "resistor for a red LED on 5 V": planner 109 s -> 17 s, answer 61 s -> 29 s. Full asks now ~90-100 s (with a search), generation ~4.6 tok/s is the hardware limit.
+- Cost: without thinking the Arduino debounce code was broken (timer reset every loop). So `/think` and the app's Think switch use the old short think (effort "none" through `/v1/chat/completions`, 1-3 min), which got it right before; "high" (5-10 min) is no longer used.
+
 ## The chat app (2026-11-23)
 
 - `mino_app.py` + `app/index.html`: a pywebview window (WebView2, no browser UI), dark, Ollama-like. Made asked for "like an app, no browser". pywebview 6.2.1 + pythonnet 3.2.1 work on Python 3.14.

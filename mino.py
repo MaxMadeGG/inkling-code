@@ -50,7 +50,12 @@ MODEL_FILE = LLAMA_HOME / "model" / "Inkling-2-Mini-UD-Q3_K_XL.gguf"
 SERVER_ARGS = ["--jinja", "-ngl", "99", "-c", "8192", "-np", "1", "--port", SERVER_URL.rsplit(":", 1)[-1],
                "--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0"]
 NORMAL_REQUEST = {"chat_template_kwargs": {"reasoning_effort": "none"}}
-THINK_REQUEST = {"chat_template_kwargs": {"reasoning_effort": "high"}}
+# /think and the app's Think switch: a short think, which got code right (debounce) when skipping it didn't.
+# "high" took 5-10 minutes.
+THINK_REQUEST = {"chat_template_kwargs": {"reasoning_effort": "none"}}
+# Inkling thinks even at effort "none" (30 s to several minutes, unseen). Starting its reply with the
+# answer marker skips that: measured 2026-11-23, planner 109 s -> 17 s, answer 61 s -> 29 s.
+ANSWER_MARKER = "<|message_model|><|content_text|>"
 MAX_ANSWER_TOKENS = 4000
 DATA_DIR = Path(os.environ.get("MINO_DATA", Path(__file__).parent / "data"))
 PERSONA_FILE = Path(__file__).parent / "persona.json"
@@ -472,14 +477,33 @@ def model_request(body):
     )
 
 
+def post_json(path, body, timeout):
+    request = urllib.request.Request(
+        f"{SERVER_URL}{path}", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
+    )
+    return open_model(request, timeout)
+
+
+def answer_prompt(messages):
+    """The whole conversation as Inkling's raw prompt, ending where its answer text starts (no thinking)."""
+    body = {"messages": [system_message()] + messages, **NORMAL_REQUEST}
+    with post_json("/apply-template", body, timeout=60) as response:
+        return json.load(response)["prompt"] + ANSWER_MARKER
+
+
 def model_chat(messages, on_text=None, think=False):
-    """Stream a reply. think=True lets Inkling reason at length first: more careful, but minutes slower.
-    Its reasoning arrives in a separate "reasoning_content" field, so only the answer reaches on_text."""
-    body = {"messages": messages, "stream": True}
+    """Stream a reply. Normally Inkling answers straight away. think=True lets it reason at length first:
+    more careful, but minutes slower. Its reasoning arrives separately, so only the answer reaches on_text."""
     if think:
-        body.update(THINK_REQUEST)
+        body = {"messages": messages, "stream": True, **THINK_REQUEST}
+        request, field = model_request(body), lambda data: (data.get("choices") or [{}])[0].get("delta", {}).get("content")
+        context = open_model(request, timeout=1800)
+    else:
+        body = {"prompt": answer_prompt(messages), "n_predict": MAX_ANSWER_TOKENS, "stream": True}
+        field = lambda data: data.get("content")
+        context = post_json("/completion", body, timeout=1800)
     text = ""
-    with open_model(model_request(body), timeout=1800) as response:
+    with context as response:
         for raw in response:
             line = raw.decode("utf-8", errors="replace").strip()
             if not line.startswith("data:"):
@@ -487,8 +511,7 @@ def model_chat(messages, on_text=None, think=False):
             data = line[5:].strip()
             if data == "[DONE]":
                 break
-            choice = (json.loads(data).get("choices") or [{}])[0]
-            chunk = choice.get("delta", {}).get("content") or ""
+            chunk = field(json.loads(data)) or ""
             if chunk:
                 text += chunk
                 if on_text:
@@ -497,13 +520,9 @@ def model_chat(messages, on_text=None, think=False):
 
 
 def model_json(prompt, schema):
-    body = {
-        "messages": [{"role": "user", "content": prompt}],
-        "stream": False,
-        "response_format": {"type": "json_schema", "json_schema": {"name": "reply", "schema": schema}},
-    }
-    with open_model(model_request(body), timeout=900) as response:
-        return json.loads(json.load(response)["choices"][0]["message"]["content"])
+    body = {"prompt": answer_prompt([{"role": "user", "content": prompt}]), "n_predict": MAX_ANSWER_TOKENS, "json_schema": schema}
+    with post_json("/completion", body, timeout=900) as response:
+        return json.loads(json.load(response)["content"])
 
 
 def server_ready():
@@ -797,7 +816,7 @@ def ask(memory, history, user_text, on_text=None, on_tool=None, think=False, doc
     messages = history[-MAX_HISTORY:] + [{"role": "user", "content": prompt}]
     if think:
         if on_tool:
-            on_tool("thinking", "this can take 5-10 minutes")
+            on_tool("thinking", "this can take 1-3 minutes")
         text = model_chat(messages, on_text, think=True)
     else:
         text = model_chat(messages, on_text)
@@ -859,7 +878,7 @@ def command_help():
     rows = (
         ("/notes [word]", "show memory, or search it"),
         ("/forget <number>", "delete one memory"),
-        ("/think <question>", "think hard first: 5-10 minutes, careful answer"),
+        ("/think <question>", "think first: 1-3 minutes, better code"),
         ("/clear", "forget this chat"),
         ("/improve <change>", "change my personality or facts"),
         ("/improve code <change>", "change my code"),
