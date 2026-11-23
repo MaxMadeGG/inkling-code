@@ -1,3 +1,3 @@
 @echo off
-python "%~dp0ohmie.py" %*
+python "%~dp0mino.py" %*
 if errorlevel 1 pause

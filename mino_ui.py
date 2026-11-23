@@ -1,4 +1,4 @@
-"""The terminal look of Ohmie: banner, input box, thinking animation and wrapped replies."""
+"""The terminal look of Mino: banner, input box, thinking animation and wrapped replies."""
 import atexit
 import ctypes
 import ctypes.wintypes
@@ -24,13 +24,13 @@ PALETTE = {
     "a": (205, 127, 50),  # copper omega
     "e": (20, 16, 12),  # eyes and smile
 }
-OHMIE_TINY = (
+MINO_TINY = (
     "...aaaaa...",
     "..a.e.e.a..",
     "...a...a...",
     ".aaa...aaa.",
 )
-OHMIE_BIG = (
+MINO_BIG = (
     "....aaaaa....",
     "..aa.....aa..",
     ".a..e...e..a.",
@@ -280,8 +280,8 @@ class ChatUI:
         atexit.register(self.output.write, SHOW_CURSOR)
 
     def banner(self, facts):
-        sprite = draw_sprite(OHMIE_BIG)
-        text = [f"{BOLD}Welcome to Ohmie!{RESET}"] + [f"{DIM}{fact}{RESET}" for fact in facts]
+        sprite = draw_sprite(MINO_BIG)
+        text = [f"{BOLD}Welcome to Mino!{RESET}"] + [f"{DIM}{fact}{RESET}" for fact in facts]
         inner = min(width(), 64) - 2
         self.output.write(f"{DIM}╭{'─' * inner}╮{RESET}\n")
         for index, art in enumerate(sprite):
@@ -389,7 +389,7 @@ class ChatUI:
         self.spinner.stop()
         self.replying = True
         gap = "\n" if self.after_search else ""
-        self.output.write(gap + "".join(f"  {line}\n" for line in draw_sprite(OHMIE_TINY)) + "  ")
+        self.output.write(gap + "".join(f"  {line}\n" for line in draw_sprite(MINO_TINY)) + "  ")
         self.column = 2
 
     def flush_word(self):
@@ -463,7 +463,7 @@ class PlainUI:
         print(text)
 
     def banner(self, facts):
-        print("Ohmie is ready. " + " ".join(facts))
+        print("Mino is ready. " + " ".join(facts))
 
     def read_line(self):
         return input("\nYou: ").strip()
@@ -484,7 +484,7 @@ class PlainUI:
         return input(f"{question} ").strip().lower()
 
     def begin(self):
-        print("\nOhmie: ", end="", flush=True)
+        print("\nMino: ", end="", flush=True)
 
     def on_text(self, chunk):
         print(chunk, end="", flush=True)

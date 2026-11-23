@@ -11,7 +11,7 @@ echo Installing the PDF reader...
 python -m pip install --quiet "pypdf[crypto]" || goto failed
 
 echo.
-echo Done. Inkling itself goes in %USERPROFILE%\inkling-test, see README. Double-click ohmie.bat to start.
+echo Done. Inkling itself goes in %USERPROFILE%\inkling-test, see README. Double-click mino.bat to start.
 pause
 exit /b 0
 

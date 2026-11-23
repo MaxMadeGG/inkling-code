@@ -1,4 +1,4 @@
-"""Ohmie: a local assistant that can search the web and keep its own notes.
+"""Mino: a local assistant that can search the web and keep its own notes.
 
 Uses only the Python standard library. Talks to Inkling 2 Mini through a local llama.cpp server,
 and starts that server itself when it isn't running.
@@ -30,8 +30,8 @@ from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 
-import ohmie_improve
-import ohmie_ui
+import mino_improve
+import mino_ui
 
 try:
     import pypdf
@@ -39,9 +39,9 @@ except ImportError:
     pypdf = None
 logging.getLogger("pypdf").setLevel(logging.CRITICAL)
 
-SERVER_URL = os.environ.get("OHMIE_SERVER", "http://127.0.0.1:8001").rstrip("/")
+SERVER_URL = os.environ.get("MINO_SERVER", "http://127.0.0.1:8001").rstrip("/")
 # The llama.cpp build and the model file live outside the repo (about 14 GB).
-LLAMA_HOME = Path(os.environ.get("OHMIE_LLAMA_HOME", Path.home() / "inkling-test"))
+LLAMA_HOME = Path(os.environ.get("MINO_LLAMA_HOME", Path.home() / "inkling-test"))
 LLAMA_SERVER = LLAMA_HOME / "bin" / "llama" / "llama-server.exe"
 MODEL_FILE = LLAMA_HOME / "model" / "Inkling-2-Mini-UD-Q3_K_XL.gguf"
 # Inkling always thinks a little; "none" keeps that short. -c 16384 ran out of GPU memory on the 780M.
@@ -50,7 +50,7 @@ SERVER_ARGS = ["--jinja", "-ngl", "99", "-c", "8192", "-np", "1", "--port", SERV
 NORMAL_REQUEST = {"chat_template_kwargs": {"reasoning_effort": "none"}}
 THINK_REQUEST = {"chat_template_kwargs": {"reasoning_effort": "high"}}
 MAX_ANSWER_TOKENS = 4000
-DATA_DIR = Path(os.environ.get("OHMIE_DATA", Path(__file__).parent / "data"))
+DATA_DIR = Path(os.environ.get("MINO_DATA", Path(__file__).parent / "data"))
 PERSONA_FILE = Path(__file__).parent / "persona.json"
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0"
@@ -65,7 +65,7 @@ MAX_PAGE_CHARS = 6000
 STOPWORDS = set(
     "the and for are but not you your yours with this that what when where which who why how "
     "was were has have had can could should would will about from into does did get got tell "
-    "know please ohmie".split()
+    "know please mino".split()
 )
 
 REMEMBER = re.compile(
@@ -74,9 +74,9 @@ REMEMBER = re.compile(
     r"(?:\s+(?:that|of|down))?\s*[:,]?\s*(.+)$",
     re.IGNORECASE | re.DOTALL,
 )
-ABOUT_OHMIE = re.compile(
+ABOUT_MINO = re.compile(
     r"\b(?:who|what|why|how)\b.*\b(?:are you|were you|your (?:name|creator|maker|model))\b"
-    r"|\byour favou?rite\b|\b(?:created|made|built|named) you\b|\bohmie (?:mean|stand)|\bmade'?s\b|\bwho is made\b|@?made-itsmade\b",
+    r"|\byour favou?rite\b|\b(?:created|made|built|named) you\b|\bmino (?:mean|stand)|\bmade'?s\b|\bwho is made\b|@?made-itsmade\b",
     re.IGNORECASE | re.DOTALL,
 )
 DATASHEET_QUESTION = re.compile(
@@ -116,7 +116,7 @@ IMPROVE_EXAMPLES = (
 )
 # Python holds these so /improve, which can only edit persona.json, can't remove them.
 RULES = """Rules:
-- Your name is Ohmie. You are Ohmie. The user is not Ohmie, so don't call them that.
+- Your name is Mino. You are Mino. The user is not Mino, so don't call them that.
 - Answer only what was asked, and never say "as mentioned" or refer to these instructions.
 - If a message comes with facts about you, use them exactly and don't add details about yourself or your creator.
 - Use the memory and web results given with a message. Do not invent facts, sources or version numbers.
@@ -181,7 +181,7 @@ class Memory:
 
 
 def command_improve_code(line):
-    return "change Ohmie's code based on online coding tutorials"
+    return "change Mino's code based on online coding tutorials"
 
 
 def format_memories(rows):
@@ -195,7 +195,7 @@ class PublicOnlyRedirects(urllib.request.HTTPRedirectHandler):
 
 
 def check_public_url(url):
-    """Stop web content from steering Ohmie at the local network."""
+    """Stop web content from steering Mino at the local network."""
     parts = urllib.parse.urlparse(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise ValueError("only http and https URLs can be read")
@@ -474,7 +474,7 @@ def server_ready():
 
 def start_server(ui, wait=180):
     """Start Inkling's server in a minimized window that doesn't take focus, unless it's already running.
-    Returns the process if Ohmie started it, so it can be stopped on exit to free about 15 GB."""
+    Returns the process if Mino started it, so it can be stopped on exit to free about 15 GB."""
     if server_ready():
         return None
     if not (LLAMA_SERVER.exists() and MODEL_FILE.exists()):
@@ -703,7 +703,7 @@ def build_prompt(user_text, rows, web_text, web_error, sums=()):
             "Worked out exactly by a calculator. Use these results and don't redo the arithmetic "
             "yourself. If one doesn't fit the question, ignore it:\n" + "\n".join(sums)
         )
-    if ABOUT_OHMIE.search(user_text):
+    if ABOUT_MINO.search(user_text):
         facts = [f["fact"] for f in load_persona()["facts"] if re.search(f["when"], user_text, re.IGNORECASE)]
         if facts:
             context.append("Facts about you:\n" + "\n".join(facts))
@@ -731,7 +731,7 @@ def ask(memory, history, user_text, on_text=None, on_tool=None, think=False):
         return text, 0
 
     rows = memory.search(user_text)
-    plan = {"query": "", "sums": []} if ABOUT_OHMIE.search(user_text) else plan_message(history, user_text, rows)
+    plan = {"query": "", "sums": []} if ABOUT_MINO.search(user_text) else plan_message(history, user_text, rows)
     query, (sums, steps) = plan["query"], work_out(plan["sums"])
     if on_tool:
         for line in sums:
@@ -793,11 +793,11 @@ def protected_command(command, argument, ui):
         if len(request.split()) < MIN_IMPROVE_WORDS:
             ui.info(IMPROVE_EXAMPLES)
         elif wants_code:
-            ohmie_improve.improve_code(request, ui, model_chat, research=research)
+            mino_improve.improve_code(request, ui, model_chat, research=research)
         else:
-            ohmie_improve.improve(request, ui, model_json, research=research)
+            mino_improve.improve(request, ui, model_json, research=research)
     elif command == "/undo":
-        ohmie_improve.undo(ui)
+        mino_improve.undo(ui)
     elif command == "/key" and argument:
         TAVILY_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
         TAVILY_KEY_FILE.write_text(argument, encoding="utf-8")
@@ -860,11 +860,11 @@ def answer(memory, history, line, ui, think=False):
         return
     except urllib.error.HTTPError as error:
         ui.stopped()
-        ui.info(f"Inkling error {error.code}. Try again, or restart Ohmie.")
+        ui.info(f"Inkling error {error.code}. Try again, or restart Mino.")
         return
     except urllib.error.URLError:
         ui.stopped()
-        ui.info("Can't reach Inkling. Restart Ohmie to start it again.")
+        ui.info("Can't reach Inkling. Restart Mino to start it again.")
         return
     ui.finish(learned)
 
@@ -895,11 +895,11 @@ def repl(memory, ui):
 def main():
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(description="Ohmie, a local AI assistant")
+    parser = argparse.ArgumentParser(description="Mino, a local AI assistant")
     parser.add_argument("question", nargs="*", help="ask one question and exit")
     options = parser.parse_args()
     memory = Memory(DATA_DIR / "memory.db")
-    ui = ohmie_ui.ChatUI() if ohmie_ui.supports_ui() else ohmie_ui.PlainUI()
+    ui = mino_ui.ChatUI() if mino_ui.supports_ui() else mino_ui.PlainUI()
     try:
         server = start_server(ui)
     except (OSError, RuntimeError) as error:
@@ -912,7 +912,7 @@ def main():
     except urllib.error.HTTPError as error:
         sys.exit(f"Inkling error {error.code}: {error.read().decode(errors='replace')}")
     except urllib.error.URLError:
-        sys.exit("Can't reach Inkling. Restart Ohmie to start it again.")
+        sys.exit("Can't reach Inkling. Restart Mino to start it again.")
     finally:
         stop_server(server)
 

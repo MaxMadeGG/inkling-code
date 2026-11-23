@@ -1,4 +1,4 @@
-"""/improve: Ohmie suggests a change to himself, and his owner decides.
+"""/improve: Mino suggests a change to himself, and his owner decides.
 
 1. The change is made in a throwaway copy of the project.
 2. The tests run in that copy. If they fail, the change is thrown away.
@@ -29,8 +29,8 @@ from urllib.error import URLError
 
 ROOT = Path(__file__).parent
 IMPROVABLE_FILE = "persona.json"
-COMMIT_PREFIX = "Ohmie improve:"
-OLD_COMMIT_PREFIX = "Moose improve:"  # Before the rename on 2026-11-22.
+COMMIT_PREFIX = "Mino improve:"
+OLD_COMMIT_PREFIX = ("Moose improve:", "Mino improve:")  # Older names.
 MAX_PERSONALITY_CHARS = 1500
 MAX_FACTS = 20
 MAX_FACT_CHARS = 300
@@ -39,14 +39,14 @@ CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 TEST_TIMEOUT = 120
 MAX_REFERENCE_CHARS = 4000
 EDITABLE = {
-    "ohmie.py": {"handle_command", "command_help", "format_memories", "answer", "repl", "Memory.search", "Memory.recent"},
-    "ohmie_ui.py": None,  # Every function: it only draws the terminal.
+    "mino.py": {"handle_command", "command_help", "format_memories", "answer", "repl", "Memory.search", "Memory.recent"},
+    "mino_ui.py": None,  # Every function: it only draws the terminal.
 }
 MAX_CODE_CONTEXT = 10000
 FORBIDDEN_NAMES = {
     "eval", "exec", "compile", "__import__", "open", "getattr", "setattr", "delattr", "globals", "locals", "vars",
     "breakpoint", "os", "subprocess", "socket", "shutil", "ctypes", "sqlite3", "urllib", "Path",
-    "ohmie_improve", "tavily_key", "TAVILY_KEY_FILE", "http_fetch", "http_get", "DATA_DIR", "PERSONA_FILE",
+    "mino_improve", "tavily_key", "TAVILY_KEY_FILE", "http_fetch", "http_get", "DATA_DIR", "PERSONA_FILE",
 }
 CODE_BLOCK = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.DOTALL)
 MAX_CODE_FUNCTIONS = 3
@@ -122,10 +122,10 @@ def run_tests(copy):
     """Run the tests and a start-up check inside the copy. Returns (passed, output)."""
     env = {key: value for key, value in os.environ.items() if key != "TAVILY_API_KEY"}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as data:
-        env["OHMIE_DATA"] = data
+        env["MINO_DATA"] = data
         commands = (
             ([sys.executable, "-m", "unittest", "discover", "-s", "tests"], None),
-            ([sys.executable, "ohmie.py"], "/quit\n"),
+            ([sys.executable, "mino.py"], "/quit\n"),
         )
         for command, stdin in commands:
             done = subprocess.run(
@@ -326,19 +326,19 @@ def code_context(root, request):
 
 
 def locate(root, short_name):
-    """Which file and function a returned def belongs to. New functions go in ohmie.py."""
+    """Which file and function a returned def belongs to. New functions go in mino.py."""
     matches = []
     for file in EDITABLE:
         source = (Path(root) / file).read_text(encoding="utf-8")
         for name in functions_in(ast.parse(source)):
             if name.split(".")[-1] == short_name:
                 matches.append((not is_editable(file, name), file, name))
-    return min(matches)[1:] if matches else ("ohmie.py", short_name)
+    return min(matches)[1:] if matches else ("mino.py", short_name)
 
 
 def imports_nothing_new(node, root):
-    """The model often repeats imports. That's harmless if ohmie.py already has those names."""
-    tree = ast.parse((Path(root) / "ohmie.py").read_text(encoding="utf-8"))
+    """The model often repeats imports. That's harmless if mino.py already has those names."""
+    tree = ast.parse((Path(root) / "mino.py").read_text(encoding="utf-8"))
     available = {
         (alias.asname or alias.name)
         for statement in tree.body
@@ -431,7 +431,7 @@ def improve_code(request, ui, model_chat, root=ROOT, tests=run_tests, research=N
                 shutil.copy2(Path(copy) / file, Path(root) / file)
         git(root, "add", *sources)
         git(root, "commit", "-m", f"{COMMIT_PREFIX} code: {' '.join(request.split())[:60]}")
-        ui.info("Applied and saved in git. Restart Ohmie to use it. /undo takes it back.")
+        ui.info("Applied and saved in git. Restart Mino to use it. /undo takes it back.")
         return True
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired, URLError) as error:
         ui.info(f"Thrown away: {error}")
@@ -444,11 +444,11 @@ def undo(ui, root=ROOT):
         if git(root, "status", "--porcelain"):
             ui.info("Commit your own changes first, so this stays easy to undo.")
             return False
-        if not git(root, "log", "-1", "--format=%s").startswith((COMMIT_PREFIX, OLD_COMMIT_PREFIX)):
+        if not git(root, "log", "-1", "--format=%s").startswith((COMMIT_PREFIX, *OLD_COMMIT_PREFIX)):
             ui.info("The latest change didn't come from /improve, so there's nothing to undo.")
             return False
         git(root, "revert", "--no-edit", "HEAD")
-        ui.info("Undone. Restart Ohmie if it was a code change.")
+        ui.info("Undone. Restart Mino if it was a code change.")
         return True
     except (OSError, subprocess.TimeoutExpired) as error:
         ui.info(f"Couldn't undo: {error}")
