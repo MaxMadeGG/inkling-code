@@ -9,7 +9,6 @@ import ctypes
 import json
 import logging
 import re
-import struct
 import sys
 import threading
 import time
@@ -25,7 +24,6 @@ APP_ID = "MaxMadeGG.Mino"
 TITLE = "Mino"
 PAGE = Path(__file__).parent / "app" / "index.html"
 PDF_DIR = mino.DATA_DIR / "pdfs"
-ICON_FILE = mino.DATA_DIR / "mino.ico"
 LOG_FILE = mino.DATA_DIR / "app.log"
 NEW_TITLE = "New chat"
 TITLE_CHARS = 48
@@ -124,29 +122,6 @@ class ChatStore:
             self.db.execute("UPDATE app_chats SET pdf = '' WHERE id = ?", (chat,))
 
 
-def make_icon(path, rows=mino_ui.MINO_BIG, palette=mino_ui.PALETTE, size=64):
-    """Draw the copper Mino sprite into a .ico file (32-bit BMP inside, which every Windows reads)."""
-    scale = size // max(len(rows[0]), len(rows))
-    left = (size - len(rows[0]) * scale) // 2
-    top = (size - len(rows) * scale) // 2
-    pixels = bytearray(size * size * 4)
-    for y in range(size):
-        for x in range(size):
-            row, column = (y - top) // scale, (x - left) // scale
-            if 0 <= row < len(rows) and 0 <= column < len(rows[0]) and y >= top and x >= left:
-                key = rows[row][column]
-                if key in palette:
-                    red, green, blue = palette[key]
-                    flipped = size - 1 - y  # BMP rows go bottom-up.
-                    pixels[(flipped * size + x) * 4 : (flipped * size + x) * 4 + 4] = bytes((blue, green, red, 255))
-    mask = bytes(((size + 31) // 32) * 4 * size)
-    header = struct.pack("<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0, len(pixels) + len(mask), 0, 0, 0, 0)
-    image = header + bytes(pixels) + mask
-    entry = struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, len(image), 6 + 16)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(struct.pack("<HHH", 0, 1, 1) + entry + image)
-
-
 class ServerUI:
     """What start_server needs from a UI: a way to say what it's doing."""
 
@@ -198,8 +173,6 @@ class Api:
             "chats": self._store.chats(),
             "status": state,
             "statusText": text,
-            "sprite": mino_ui.MINO_BIG,
-            "palette": {key: "#%02x%02x%02x" % rgb for key, rgb in mino_ui.PALETTE.items()},
             "words": mino_ui.THINKING_WORDS,
             "suggestions": SUGGESTIONS,
             "busy": self._busy.locked(),
@@ -329,18 +302,11 @@ def single_instance():
 
 
 def style_window(window):
-    """Copper icon in the title bar and taskbar, and a dark title bar to match the page."""
+    """Dark title bar to match the page."""
     if sys.platform != "win32":
         return
     with contextlib.suppress(Exception):
         hwnd = int(window.native.Handle.ToInt64())
-        user32 = ctypes.windll.user32
-        user32.LoadImageW.restype = ctypes.c_void_p
-        user32.SendMessageW.argtypes = (ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p)
-        for which, size in ((0, 16), (1, 32)):
-            icon = user32.LoadImageW(None, str(ICON_FILE), 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
-            if icon:
-                user32.SendMessageW(hwnd, 0x80, which, icon)  # WM_SETICON
         dark = ctypes.c_int(1)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark), ctypes.sizeof(dark))
 
@@ -355,8 +321,6 @@ def main():
 
     if sys.platform == "win32":
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
-    if not ICON_FILE.exists():
-        make_icon(ICON_FILE)
     memory = mino.Memory(mino.DATA_DIR / "memory.db", any_thread=True)
     api = Api(memory, ChatStore(memory.db))
     window = webview.create_window(

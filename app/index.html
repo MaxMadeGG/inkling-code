@@ -17,7 +17,6 @@
   /* Sidebar */
   #side { width: 260px; flex: none; background: var(--side); display: flex; flex-direction: column; border-right: 1px solid var(--line); }
   #brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 10px; font-weight: 600; font-size: 17px; }
-  #brand canvas { width: 32px; height: 20px; image-rendering: pixelated; }
   #new { margin: 6px 12px 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; text-align: left; display: flex; gap: 8px; align-items: center; }
   #new:hover { background: var(--panel); }
   #chats { flex: 1; overflow-y: auto; padding: 0 8px; }
@@ -42,7 +41,6 @@
   #scroll { flex: 1; overflow-y: auto; }
   #messages { max-width: 780px; margin: 0 auto; padding: 28px 24px 12px; }
   #empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; }
-  #empty canvas { width: 104px; height: 64px; image-rendering: pixelated; }
   #empty h1 { font-weight: 600; font-size: 24px; margin: 4px 0 8px; }
   #suggestions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 620px; width: 100%; }
   .suggestion { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; text-align: left; color: #d6cfc7; font-size: 14px; }
@@ -52,7 +50,6 @@
   .msg.user { display: flex; justify-content: flex-end; }
   .msg.user .bubble { background: var(--panel); border-radius: 18px; padding: 9px 15px; max-width: 80%; white-space: pre-wrap; word-wrap: break-word; }
   .msg.mino { display: flex; gap: 12px; }
-  .msg.mino > canvas { width: 26px; height: 16px; image-rendering: pixelated; margin-top: 5px; flex: none; }
   .msg.mino .body { flex: 1; min-width: 0; }
   .tool { font-size: 13px; color: var(--dim); margin: 0 0 6px; display: flex; gap: 6px; }
   .tool b { color: var(--copper); font-weight: 600; }
@@ -112,7 +109,7 @@
 <body>
 <div id="app">
   <aside id="side">
-    <div id="brand"><canvas class="sprite"></canvas>Mino</div>
+    <div id="brand">Mino</div>
     <button id="new"><span style="font-size:18px;line-height:1">+</span> New chat</button>
     <div id="chats"></div>
     <div id="status"><span class="dot"></span><div><div id="statusText">Starting…</div><button id="retry">Retry</button></div></div>
@@ -144,19 +141,11 @@ const SEND_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" st
 const STOP_ICON = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>';
 const TOOL_LABELS = { searching: "Searching", calculating: "Calculating", thinking: "Thinking hard", learning: "Saving what I learned", reading: "Reading PDF", warning: "Careful" };
 
-let api, S = { chats: [], chat: null, status: "loading", busy: false, think: false, sprite: [], palette: {}, words: ["Thinking"] };
+let api, S = { chats: [], chat: null, status: "loading", busy: false, think: false, words: ["Thinking"] };
 let live = null;  // The answer being written: {chat, el, text, started, timer}
 
 /* ---------- small helpers ---------- */
 const esc = s => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-function drawSprite(canvas, scale) {
-  const rows = S.sprite; if (!rows.length) return;
-  canvas.width = rows[0].length * scale; canvas.height = rows.length * scale;
-  const g = canvas.getContext("2d");
-  rows.forEach((row, y) => [...row].forEach((k, x) => { if (S.palette[k]) { g.fillStyle = S.palette[k]; g.fillRect(x * scale, y * scale, scale, scale); } }));
-  return canvas;
-}
-const sprite = scale => drawSprite(document.createElement("canvas"), scale);
 function toast(text) { const t = $("toast"); t.textContent = text; t.style.display = "block"; clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", 4000); }
 const nearBottom = () => { const s = $("scroll"); return s.scrollHeight - s.scrollTop - s.clientHeight < 80; };
 const toBottom = () => { const s = $("scroll"); s.scrollTop = s.scrollHeight; };
@@ -241,7 +230,6 @@ function showEmpty() {
   const m = $("messages"); m.innerHTML = "";
   m.style.height = "100%";
   const e = document.createElement("div"); e.id = "empty";
-  e.appendChild(sprite(8));
   e.insertAdjacentHTML("beforeend", "<h1>What are we building today?</h1><div id='suggestions'></div>");
   for (const s of S.suggestions || []) {
     const b = document.createElement("button"); b.className = "suggestion"; b.textContent = s;
@@ -259,7 +247,6 @@ function addUser(text) {
 function addMino(text) {
   const m = $("messages"); if ($("empty")) { m.innerHTML = ""; m.style.height = ""; }
   const d = document.createElement("div"); d.className = "msg mino";
-  d.appendChild(sprite(2));
   d.insertAdjacentHTML("beforeend", '<div class="body"><div class="tools"></div><div class="md"></div><div class="notes"></div></div>');
   d.querySelector(".md").innerHTML = markdown(text || "");
   m.appendChild(d);
@@ -389,8 +376,7 @@ document.addEventListener("drop", e => {
 window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
   const st = await api.state();
-  Object.assign(S, { chats: st.chats, status: st.status, statusText: st.statusText, sprite: st.sprite, palette: st.palette, words: st.words, suggestions: st.suggestions });
-  drawSprite(document.querySelector("#brand canvas"), 3);
+  Object.assign(S, { chats: st.chats, status: st.status, statusText: st.statusText, words: st.words, suggestions: st.suggestions });
   renderChats(); renderStatus(); showEmpty(); $("input").focus();
 });
 </script>

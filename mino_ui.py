@@ -20,26 +20,6 @@ GREEN = "\x1b[38;2;110;190;120m"
 YELLOW = "\x1b[38;2;230;190;90m"
 RED = "\x1b[38;2;230;110;100m"
 
-PALETTE = {
-    "a": (205, 127, 50),  # copper omega
-    "e": (20, 16, 12),  # eyes and smile
-}
-MINO_TINY = (
-    "...aaaaa...",
-    "..a.e.e.a..",
-    "...a...a...",
-    ".aaa...aaa.",
-)
-MINO_BIG = (
-    "....aaaaa....",
-    "..aa.....aa..",
-    ".a..e...e..a.",
-    ".a.........a.",
-    "..a.e...e.a..",
-    "...a.eee.a...",
-    "...a.....a...",
-    "aaaa.....aaaa",
-)
 SPINNER = "░▒▓█▓▒"
 THINKING_WORDS = ("Thinking", "Measuring", "Probing", "Pondering", "Tracing the circuit", "Checking the datasheet")
 
@@ -56,29 +36,6 @@ def supports_ui():
     if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
         return False
     return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))
-
-
-def colour(pixel, background=False):
-    red, green, blue = PALETTE[pixel]
-    return f"\x1b[{48 if background else 38};2;{red};{green};{blue}m"
-
-
-def draw_sprite(rows):
-    """Turn pixel rows into text lines, two pixels high per line."""
-    lines = []
-    for top_row, bottom_row in zip(rows[::2], rows[1::2]):
-        line = ""
-        for top, bottom in zip(top_row, bottom_row):
-            if top == "." and bottom == ".":
-                line += " "
-            elif bottom == ".":
-                line += f"{colour(top)}▀{RESET}"
-            elif top == ".":
-                line += f"{colour(bottom)}▄{RESET}"
-            else:
-                line += f"{colour(top)}{colour(bottom, True)}▀{RESET}"
-        lines.append(line)
-    return lines
 
 
 def width():
@@ -280,15 +237,13 @@ class ChatUI:
         atexit.register(self.output.write, SHOW_CURSOR)
 
     def banner(self, facts):
-        sprite = draw_sprite(MINO_BIG)
         text = [f"{BOLD}Welcome to Mino!{RESET}"] + [f"{DIM}{fact}{RESET}" for fact in facts]
         inner = min(width(), 64) - 2
         self.output.write(f"{DIM}╭{'─' * inner}╮{RESET}\n")
-        for index, art in enumerate(sprite):
-            line = text[index] if index < len(text) else ""
+        for line in text:
             plain = line.replace(BOLD, "").replace(DIM, "").replace(RESET, "")
-            padding = " " * max(inner - 17 - len(plain), 0)
-            self.output.write(f"{DIM}│{RESET}  {art}  {line}{padding}{DIM}│{RESET}\n")
+            padding = " " * max(inner - 2 - len(plain), 0)
+            self.output.write(f"{DIM}│{RESET}  {line}{padding}{DIM}│{RESET}\n")
         self.output.write(f"{DIM}╰{'─' * inner}╯{RESET}\n")
 
     def draw_box(self, edit):
@@ -389,7 +344,7 @@ class ChatUI:
         self.spinner.stop()
         self.replying = True
         gap = "\n" if self.after_search else ""
-        self.output.write(gap + "".join(f"  {line}\n" for line in draw_sprite(MINO_TINY)) + "  ")
+        self.output.write(f"{gap}  {ACCENT}{BOLD}Mino{RESET}\n  ")
         self.column = 2
 
     def flush_word(self):

@@ -73,15 +73,6 @@ class History(unittest.TestCase):
         self.assertEqual(len(mino_app.for_model(messages)), mino.MAX_HISTORY)
 
 
-class Icon(unittest.TestCase):
-    def test_icon_file_is_valid(self):
-        path = Path(tempfile.mkdtemp()) / "mino.ico"
-        mino_app.make_icon(path)
-        data = path.read_bytes()
-        self.assertEqual(data[:6], b"\x00\x00\x01\x00\x01\x00")
-        self.assertEqual(len(data), 6 + 16 + 40 + 64 * 64 * 4 + 8 * 64)
-
-
 class Document(unittest.TestCase):
     def test_pdf_pages_reach_the_prompt(self):
         prompt = mino.build_prompt("max current?", [], "", "", document="[PDF page 4]\n40 mA")
