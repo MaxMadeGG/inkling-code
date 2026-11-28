@@ -92,3 +92,10 @@ Made chose Qwen3 8B over gpt-oss:20b because it's smaller and the laptop needed 
 
 - Earlier comparison: Qwen3 got the 160% print-time maths right where Llama said 256 min; with thinking off it once cut `is_prime` short. Live check after the switch: model fact and print maths right, 2-8 s per answer, no `<think>` text leaking.
 - Llama 3.1 was deleted on 2026-11-14 for disk space, so only `qwen3:8b` is installed (`mino` shares its files, so about 5 GB on disk in total). Everything runs locally; no cloud Qwen.
+
+## Speed experiments (2026-11-28)
+
+- llama-bench on the 780M (b12588-mix, Q3_K_XL): GPU reads ~56-60 tok/s and writes ~5.6-6.5 tok/s; CPU-only 41 / 5. The GPU barely helps because the graph has **194 splits** (some Inkling ops run on the CPU every layer). `-fa on` is now explicit in `SERVER_ARGS` (the server default "auto" probably already used it).
+- Official llama.cpp (b12833) can't load our GGUF (`blk.24.attn_q.weight` missing): it needs the `Mainline_Support/` files from unsloth/Inkling-2-Mini-GGUF (re-download 13.6 GB) and has no DSpark drafter yet.
+- DSpark speculative decoding (`-md dspark-...Q8_0_Old.gguf --spec-type draft-dspark --spec-draft-n-max 2`) on b12588-mix: **slower** (2.9 vs ~5 tok/s, 84/172 drafts accepted) and Vulkan out of memory on the 2nd question. Not used; files deleted. The new-format drafter needs a newer Unsloth build.
+- Untested: Unsloth b12776-mix (2026-11-27) might have fewer splits; Made hasn't approved running it yet.

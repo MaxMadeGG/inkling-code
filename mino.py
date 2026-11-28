@@ -47,7 +47,8 @@ LLAMA_HOME = Path(os.environ.get("MINO_LLAMA_HOME", Path.home() / "inkling-test"
 LLAMA_SERVER = LLAMA_HOME / "bin" / "llama" / "llama-server.exe"
 MODEL_FILE = LLAMA_HOME / "model" / "Inkling-2-Mini-UD-Q3_K_XL.gguf"
 # Inkling always thinks a little; "none" keeps that short. -c 16384 ran out of GPU memory on the 780M.
-SERVER_ARGS = ["--jinja", "-ngl", "99", "-c", "8192", "-np", "1", "--port", SERVER_URL.rsplit(":", 1)[-1],
+# -fa on: writing 5.6 -> 6.5 tok/s, reading 56 -> 60 tok/s (llama-bench 2026-11-28).
+SERVER_ARGS = ["--jinja", "-ngl", "99", "-fa", "on", "-c", "8192", "-np", "1", "--port", SERVER_URL.rsplit(":", 1)[-1],
                "--temp", "1.0", "--top-p", "1.0", "--top-k", "0", "--min-p", "0.0"]
 NORMAL_REQUEST = {"chat_template_kwargs": {"reasoning_effort": "none"}}
 # /think and the app's Think switch: a short think, which got code right (debounce) when skipping it didn't.
