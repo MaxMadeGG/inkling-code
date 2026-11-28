@@ -4,18 +4,19 @@ Where the project stands and why it works this way. Start here in a new session.
 
 ## Current state
 
-- **Runs on Inkling 2 Mini (since 2026-11-22)** through Unsloth's llama.cpp build (b12588-mix, Vulkan), not Ollama: Ollama can't load Inkling yet. `start_server` in `mino.py` starts `llama-server` minimized from `%USERPROFILE%\inkling-test` (`MINO_LLAMA_HOME`), waits for `/health`, and `stop_server` closes it on exit to free about 15 GB; an already-running server is used and left alone. Requests use the OpenAI-style `/v1/chat/completions` (`model_request`, `model_chat` streaming, `model_json` with `response_format` json_schema). The desktop pet was removed the same day as not useful; Qwen3 8B was deleted.
+- **Runs on Inkling 2 Mini (since 2026-11-22)** through Unsloth's llama.cpp build (b12776-mix Vulkan since 2026-11-28, was b12588-mix), not Ollama: Ollama can't load Inkling, and it was uninstalled on 2026-11-28. `start_server` in `mino.py` starts `llama-server` minimized from `%USERPROFILE%\inkling-test` (`MINO_LLAMA_HOME`), waits for `/health`, and `stop_server` closes it on exit to free about 15 GB; an already-running server is used and left alone. Requests use the OpenAI-style `/v1/chat/completions` (`model_request`, `model_chat` streaming, `model_json` with `response_format` json_schema). The desktop pet was removed the same day as not useful; Qwen3 8B was deleted.
 
-- Inkling can't fully stop thinking: `reasoning_effort: none` (template kwarg) only keeps it short, so answers take about 30 s to 3 min at about 6 tokens/s on the 780M. `/think` sets it to `high`. `-c 16384` crashed with Vulkan out of memory, so the context is 8192. Typing `Mino` in a terminal opens the terminal version. Ctrl+Alt+M (`Mino.lnk` in the Start Menu Programs folder) opens the chat app: `pythonw mino_app.py`.
+- Inkling can't fully stop thinking: `reasoning_effort: none` (template kwarg) only keeps it short, so answers take about 30 s to 3 min at about 6-7 tokens/s on the 780M. `/think` sets it to `high`. `-c 16384` crashed with Vulkan out of memory, so the context is 8192. Typing `Mino` in a terminal opens the terminal version. Ctrl+Alt+M (`Mino.lnk` in the Start Menu Programs folder) opens the chat app: `pythonw mino_app.py`.
 - Python does all arithmetic through a built-in calculator (see Decisions).
 - Keep the name Mino, not the model's name: the model underneath has changed before (Mistral, Llama 3.1, Qwen3, now Inkling 2 Mini).
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
 - Renamed to Mino on 2026-11-23 (Made's choice). Before that it was Ohmie (2026-11-22, from the ohm; repo MaxMadeGG/OhmieAI (now MinoAI), folder `C:/Users/lucie/ohmie`, Ctrl+Alt+O) and Moose (repo MaxMadeGG/MooseAI, folder `C:/Users/lucie/moose`). `/undo` still accepts `Moose improve:` and `Ohmie improve:` commits.
+- **No logo (2026-11-28):** Made decided Mino has no logo or mascot. The copper sprite is gone from the terminal, the app and the window icon (Windows shows the default Python icon). Don't add one back.
 - Mino doesn't mention Claude Code. That was removed on request, and a test enforces it.
 
 ## Speed (2026-11-23)
 
-- Normal answers skip Inkling's thinking: `answer_prompt` renders the chat with `/apply-template` and adds `ANSWER_MARKER` (`<|message_model|><|content_text|>`), then `/completion` (streaming, or with `json_schema` for `model_json`). Inkling has no real off switch: effort "none" still thought 30 s to minutes. Measured on "resistor for a red LED on 5 V": planner 109 s -> 17 s, answer 61 s -> 29 s. Full asks now ~90-100 s (with a search), generation ~4.6 tok/s is the hardware limit.
+- Normal answers skip Inkling's thinking: `answer_prompt` renders the chat with `/apply-template` and adds `ANSWER_MARKER` (`<|message_model|><|content_text|>`), then `/completion` (streaming, or with `json_schema` for `model_json`). Inkling has no real off switch: effort "none" still thought 30 s to minutes. Measured on "resistor for a red LED on 5 V": planner 109 s -> 17 s, answer 61 s -> 29 s. Full asks now ~90-100 s (with a search), generation was ~4.6 tok/s then, 6.2-7.2 tok/s on the b12776-mix build (2026-11-28).
 - Cost: without thinking the Arduino debounce code was broken (timer reset every loop). So `/think` and the app's Think switch use the old short think (effort "none" through `/v1/chat/completions`, 1-3 min), which got it right before; "high" (5-10 min) is no longer used.
 
 ## The chat app (2026-11-23)
@@ -68,7 +69,7 @@ Where the project stands and why it works this way. Start here in a new session.
 
 - Tavily has never been tested live, because no key has been added yet. Add one with `/key`, then try a real datasheet search.
 - Windows Terminal and very narrow windows are untested.
-- A real clipboard paste and the Ollama error message haven't been checked in a real console.
+- A real clipboard paste hasn't been checked in a real console.
 - `command_improve_code` in `mino.py` is an unused function from an approved change. It's harmless.
 - `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.
 - Retest `/improve code` and the maths-formula trial on Qwen3; both were limited by Llama 3.1 before the switch.
