@@ -18,6 +18,7 @@ import traceback
 from pathlib import Path
 
 import mino
+from inkling_logo import FRAMES as LOGO
 
 CONTEXT = 8192
 MAX_REPLY = 1400  # tokens per step; long enough for a medium edit
@@ -541,16 +542,66 @@ def command(text, session):
     return session
 
 
+def banner_lines(frame, status):
+    """The logo with the welcome text beside it."""
+    folder = str(Path.cwd())
+    if len(folder) > 52:
+        folder = "..." + folder[-49:]
+    text = {3: f"{BOLD}Inkling Code{RESET}", 4: f"{DIM}Inkling 2 Mini, running on this laptop{RESET}",
+            6: f"{DIM}{folder}{RESET}", 7: f"{DIM}Type a task, or /help for the commands{RESET}", 9: status}
+    return [f"  {line}    {text.get(i, '')}\033[K" for i, line in enumerate(frame)]
+
+
+def start_with_logo():
+    """Start Inkling's server while the logo plays; it stops on the first frame once Inkling is ready.
+    Returns the server process if this started it (as mino.start_server does)."""
+    status = {"text": f"{DIM}Starting Inkling, uses about 15 GB of memory, so close any big apps.{RESET}"}
+    result = {}
+
+    class Quiet:  # start_server's message goes on the status line instead of breaking the picture
+        def info(self, text):
+            status["text"] = f"{DIM}{text}{RESET}"
+
+    def start():
+        try:
+            result["process"] = mino.start_server(Quiet())
+        except BaseException as error:
+            result["error"] = error
+
+    if mino.server_ready() or not sys.stdout.isatty():
+        print("\n".join(banner_lines(LOGO[0], f"{GREEN}Ready.{RESET}")) + "\n")
+        return start_and_return(result, start)
+    thread = threading.Thread(target=start, daemon=True)
+    thread.start()
+    frame, first = 0, True
+    while thread.is_alive():
+        if not first:
+            print(f"\033[{len(LOGO[0])}A", end="")
+        print("\n".join(banner_lines(LOGO[frame % len(LOGO)], status["text"])), flush=True)
+        first, frame = False, frame + 1
+        time.sleep(1 / 15)
+    ready = f"{RED}Inkling didn't start.{RESET}" if "error" in result else f"{GREEN}Ready.{RESET}"
+    print(f"\033[{len(LOGO[0])}A" + "\n".join(banner_lines(LOGO[0], ready)) + "\n", flush=True)
+    if "error" in result:
+        raise result["error"]
+    return result.get("process")
+
+
+def start_and_return(result, start):
+    start()
+    if "error" in result:
+        raise result["error"]
+    return result.get("process")
+
+
 def main():
     os.system("")  # turns on colours in the Windows console
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     if sys.stdout.isatty():
         print("\033[2J\033[3J\033[H", end="", flush=True)  # start on a clean screen, scrollback too
-    print(f"{BOLD}Inkling Code{RESET} {DIM}in {Path.cwd()}{RESET}")
-    print(f"{DIM}Type a task, or /help for the commands.{RESET}")
     process = None
     try:
-        process = mino.start_server(Ui())
+        process = start_with_logo()
         session = Session()
         while True:
             try:
