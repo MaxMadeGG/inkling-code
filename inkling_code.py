@@ -30,7 +30,10 @@ MAX_MATCHES = 40
 MAX_RUN_OUTPUT = 2500
 RUN_TIMEOUT = 180
 KEEP_RESULTS = 2  # the newest tool results stay whole when trimming
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".godot", ".import", "venv", ".venv", "build", "dist", ".gradle"}
+MAX_FILE_BYTES = 2_000_000  # bigger files are skipped by search and refused by read/edit
+WALK_SECONDS = 15
+WALK_FILES = 20000
+SKIP_DIRS = {"appdata", ".git", "node_modules", "__pycache__", ".godot", ".import", "venv", ".venv", "build", "dist", ".gradle"}
 LOG = os.environ.get("INKLING_CODE_LOG")  # set to a file path to keep every raw step
 UNDO = []  # (file, its text before, or None if Inkling made it), newest last, for /undo
 TOOLS = ["list", "read", "search", "edit", "write", "run", "done"]
@@ -60,7 +63,8 @@ Do the user's task with tools, one tool per reply. Reply with JSON only.
 Tools and their fields:
 - list: path (folder, default "."), pattern (optional, like *.py). Lists files, recursively.
 - read: path, start (line number, default 1). Shows {lines} numbered lines.
-- search: pattern (regex), path (optional file or folder). Shows matching lines.
+- search: pattern (regex), path (optional file or folder). Searches INSIDE text files, shows matching lines.
+  To find files by name, use list with a pattern instead.
 - edit: path, old, new. Replaces old with new. old must be exact text from the file, found once, without line numbers.
 - write: path, content. Creates a file, or replaces a whole file.
 - run: command (Windows cmd). For tests, builds, git, running scripts.
@@ -98,13 +102,28 @@ def show_path(path):
         return str(path)
 
 
-def walk(root, pattern=None):
-    for folder, dirs, files in os.walk(root):
-        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
-        for name in sorted(files):
-            if pattern and not fnmatch.fnmatch(name, pattern):
-                continue
-            yield Path(folder) / name
+class Walk:
+    """Files under root, stopping after WALK_SECONDS or WALK_FILES so a huge folder
+    (like the whole user folder) can't hang a step. .cut says if it stopped early."""
+
+    def __init__(self, root, pattern=None):
+        self.root, self.pattern, self.cut = root, pattern, False
+
+    def __iter__(self):
+        deadline, seen = time.time() + WALK_SECONDS, 0
+        for folder, dirs, files in os.walk(self.root):
+            dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith("."))
+            for name in sorted(files):
+                seen += 1
+                if seen > WALK_FILES or time.time() > deadline:
+                    self.cut = True
+                    return
+                if self.pattern and not fnmatch.fnmatch(name.lower(), self.pattern.lower()):
+                    continue
+                yield Path(folder) / name
+
+    def note(self):
+        return "\n(stopped early, the folder is too big: give a smaller path)" if self.cut else ""
 
 
 def top_files():
@@ -118,20 +137,23 @@ def tool_list(step):
     root = resolve(step.get("path"))
     if not root.is_dir():
         return f"Error: {show_path(root)} is not a folder."
-    files = []
-    for path in walk(root, step.get("pattern") or None):
+    files, walk = [], Walk(root, step.get("pattern") or None)
+    for path in walk:
         files.append(show_path(path))
         if len(files) > MAX_LIST:
             files[-1] = "... more files, use a pattern or a smaller folder"
             break
-    return "\n".join(files) or "No files."
+    return ("\n".join(files) or "No files.") + walk.note()
 
 
 def read_text(path):
-    data = path.read_bytes()
-    if b"\0" in data[:4000]:
-        raise ValueError("binary file")
-    return data.decode("utf-8", errors="replace")
+    if path.stat().st_size > MAX_FILE_BYTES:
+        raise ValueError(f"{show_path(path)} is too big to read (over {MAX_FILE_BYTES // 1_000_000} MB)")
+    with open(path, "rb") as file:
+        if b"\0" in file.read(4000):
+            raise ValueError(f"{show_path(path)} is a binary file")
+        file.seek(0)
+        return file.read().decode("utf-8", errors="replace")
 
 
 def tool_read(step):
@@ -140,8 +162,8 @@ def tool_read(step):
         return f"Error: no file {show_path(path)}."
     try:
         lines = read_text(path).splitlines()
-    except ValueError:
-        return "Error: that's a binary file."
+    except ValueError as error:
+        return f"Error: {error}."
     start = max(1, int(step.get("start") or 1))
     part = lines[start - 1:start - 1 + READ_LINES]
     shown = "\n".join(f"{start + i:4} {line[:MAX_LINE]}" for i, line in enumerate(part))
@@ -156,7 +178,8 @@ def tool_search(step):
     except re.error as error:
         return f"Error: bad regex: {error}"
     root = resolve(step.get("path"))
-    paths = [root] if root.is_file() else walk(root)
+    walk = Walk(root)
+    paths = [root] if root.is_file() else walk
     found = []
     for path in paths:
         try:
@@ -168,7 +191,7 @@ def tool_search(step):
                 found.append(f"{show_path(path)}:{number}: {line.strip()[:MAX_LINE]}")
                 if len(found) >= MAX_MATCHES:
                     return "\n".join(found) + "\n(more matches, narrow the search)"
-    return "\n".join(found) or "No matches."
+    return ("\n".join(found) or "No matches.") + walk.note()
 
 
 def show_diff(path, before, after):
@@ -579,7 +602,7 @@ def calling_shells():
 
 def open_in_new_window():
     """Start Inkling Code in its own console window here, then close the window it was typed in."""
-    flags = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+    flags = subprocess.CREATE_NEW_CONSOLE  # not a new process group: that turns Ctrl+C off
     command = [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]]
     env = {**os.environ, NEW_WINDOW_ENV: "1"}
     try:
