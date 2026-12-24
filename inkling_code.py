@@ -355,20 +355,44 @@ class Session:
         return {"role": "system", "content": SYSTEM.format(cwd=Path.cwd(), lines=READ_LINES, files=top_files())}
 
     def confirm(self, question):
+        """Enter = yes, Esc = no (then an optional reason), A = yes to the rest of this task."""
         if self.trust or self.always:
             return True
-        try:
-            reply = input(f"  {BOLD}{question}{RESET} [y]es / [n]o / [a]ll for this task / or type why not: ").strip()
-        except EOFError:
-            reply = "n"
-        if reply.lower() in ("", "y", "yes"):
+        if not sys.stdin.isatty():  # piped tests: read a line instead
+            try:
+                key = {"y": "\r", "": "\r", "n": "\x1b", "a": "a"}.get(input().strip().lower(), "\x1b")
+            except EOFError:
+                key = "\x1b"
+        else:
+            import msvcrt
+            print(f"  {BOLD}{question}{RESET} {DIM}Enter = yes, Esc = no, A = yes to all for this task{RESET} ", end="", flush=True)
+            while True:
+                key = msvcrt.getwch()
+                if key in ("\x00", "\xe0"):  # arrows and F-keys come as two codes
+                    msvcrt.getwch()
+                    continue
+                if key == "\x03":
+                    print()
+                    raise KeyboardInterrupt
+                if key in ("\r", "\x1b") or key.lower() == "a":
+                    break
+        if key == "\r":
+            print(f"{GREEN}yes{RESET}")
             return True
-        if reply.lower() in ("a", "all"):
+        if key.lower() == "a":
+            print(f"{GREEN}yes to all{RESET}")
             self.trust = True
             return True
-        if reply.lower() in ("n", "no"):
+        print(f"{RED}no{RESET}")
+        if not sys.stdin.isatty():
             return "The user said no. Ask with done if you don't know what they want instead."
-        return f"The user said no: {reply}"
+        try:
+            reason = input(f"  {DIM}Tell Inkling why or what to do instead (Enter to skip):{RESET} ").strip()
+        except EOFError:
+            reason = ""
+        if reason:
+            return f"The user said no: {reason}"
+        return "The user said no. Ask with done if you don't know what they want instead."
 
     def fit(self):
         """Build the prompt, cutting old tool output (then old turns) until it fits the context."""
