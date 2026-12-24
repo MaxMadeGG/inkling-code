@@ -541,7 +541,7 @@ def start_server(ui, wait=180):
         return None
     if not (LLAMA_SERVER.exists() and MODEL_FILE.exists()):
         raise FileNotFoundError(f"Inkling isn't installed in {LLAMA_HOME}")
-    ui.info("Starting Inkling, about 15 seconds. It uses about 15 GB of memory, so close Fusion first.")
+    ui.info("Starting Inkling, uses about 15 GB of memory, so close any big apps.")
     startup = None
     if sys.platform == "win32":
         startup = subprocess.STARTUPINFO()
