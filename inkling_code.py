@@ -683,9 +683,18 @@ def main_in_window():
 
 
 if __name__ == "__main__":
-    if sys.platform == "win32" and not os.environ.get(NEW_WINDOW_ENV) and "--here" not in sys.argv:
-        open_in_new_window()
+    # Runs in the terminal it was typed in (PowerShell stays PowerShell). --window opens its own
+    # window at the same spot instead and closes the old terminal.
+    for flag in ("--here", "--window"):
+        if flag in sys.argv:
+            sys.argv.remove(flag)
+            WANT_WINDOW = flag == "--window"
+            break
     else:
-        if "--here" in sys.argv:
-            sys.argv.remove("--here")
+        WANT_WINDOW = False
+    if sys.platform == "win32" and WANT_WINDOW and not os.environ.get(NEW_WINDOW_ENV):
+        open_in_new_window()
+    elif os.environ.get(NEW_WINDOW_ENV):
         main_in_window()
+    else:
+        main()
