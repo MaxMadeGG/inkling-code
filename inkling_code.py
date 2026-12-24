@@ -544,6 +544,8 @@ def command(text, session):
 def main():
     os.system("")  # turns on colours in the Windows console
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if sys.stdout.isatty():
+        print("\033[2J\033[3J\033[H", end="", flush=True)  # start on a clean screen, scrollback too
     print(f"{BOLD}Inkling Code{RESET} {DIM}in {Path.cwd()}{RESET}")
     print(f"{DIM}Type a task, or /help for the commands.{RESET}")
     process = None
