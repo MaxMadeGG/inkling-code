@@ -12,7 +12,9 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
+import traceback
 from pathlib import Path
 
 import mino
@@ -274,22 +276,49 @@ def count_tokens(prompt):
         return len(json.load(response)["tokens"])
 
 
+class Spinner:
+    """Spins on its own thread while Inkling works, so it moves even before the first token."""
+    FRAMES = "|/-\\"
+
+    def __init__(self):
+        self.tokens = 0
+        self.started = time.time()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.spin, daemon=True)
+
+    def spin(self):
+        frame = 0
+        while not self.stop.wait(0.12):
+            seconds = time.time() - self.started
+            what = f"writing, {self.tokens} tokens" if self.tokens else "reading"
+            print(f"\r  {CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}Inkling is thinking... {seconds:.0f} s ({what}){RESET}   ",
+                  end="", flush=True)
+            frame += 1
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        self.thread.join()
+        print("\r" + " " * 70 + "\r", end="", flush=True)
+
+
 def model_step(prompt):
     """Stream one JSON step, showing a token counter. Ctrl+C stops it."""
     body = {"prompt": prompt, "n_predict": MAX_REPLY, "json_schema": SCHEMA, "stream": True}
-    text, tokens, started = "", 0, time.time()
-    with mino.post_json("/completion", body, timeout=1800) as response:
+    text = ""
+    with Spinner() as spinner, mino.post_json("/completion", body, timeout=1800) as response:
         for raw in response:
             line = raw.decode("utf-8", errors="replace").strip()
             if not line.startswith("data:"):
                 continue
             data = json.loads(line[5:].strip())
             text += data.get("content") or ""
-            tokens += 1
-            print(f"\r  {DIM}working... {tokens} tokens, {time.time() - started:.0f} s{RESET}   ", end="", flush=True)
+            spinner.tokens += 1
             if data.get("stop"):
                 break
-    print("\r" + " " * 50 + "\r", end="")
     return text
 
 
@@ -504,5 +533,76 @@ def main():
         mino.stop_server(process)
 
 
+SHELLS = {"cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "sh.exe"}
+# Only these mean "a terminal window the user opened". Anything else (VS Code, Claude Code, a script)
+# is left alone, so its shell isn't killed.
+WINDOW_PARENTS = {"explorer.exe", "windowsterminal.exe", "openconsole.exe"}
+NEW_WINDOW_ENV = "INKLING_CODE_WINDOW"
+
+
+def process_table():
+    """pid -> (parent pid, exe name), from a Toolhelp snapshot (no psutil needed)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_char * 260)]
+
+    kernel = ctypes.windll.kernel32
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
+    table, entry = {}, Entry()
+    entry.dwSize = ctypes.sizeof(Entry)
+    ok = kernel.Process32First(snapshot, ctypes.byref(entry))
+    while ok:
+        table[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile.decode(errors="replace").lower())
+        ok = kernel.Process32Next(snapshot, ctypes.byref(entry))
+    kernel.CloseHandle(snapshot)
+    return table
+
+
+def calling_shells():
+    """The shells this was typed into (e.g. powershell -> cmd for the .bat), if they sit in a window
+    the user opened. Empty when started from anything else."""
+    table, shells, pid = process_table(), [], os.getppid()
+    while pid in table and table[pid][1] in ("python.exe", "py.exe"):  # the Python launcher stub
+        pid = table[pid][0]
+    while pid in table and table[pid][1] in SHELLS:
+        shells.append(pid)
+        pid = table[pid][0]
+    parent = table.get(pid, (0, ""))[1]
+    return shells if shells and parent in WINDOW_PARENTS else []
+
+
+def open_in_new_window():
+    """Start Inkling Code in its own console window here, then close the window it was typed in."""
+    flags = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+    command = [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]]
+    env = {**os.environ, NEW_WINDOW_ENV: "1"}
+    try:
+        subprocess.Popen(command, cwd=Path.cwd(), env=env, creationflags=flags | 0x01000000)  # BREAKAWAY_FROM_JOB
+    except OSError:
+        subprocess.Popen(command, cwd=Path.cwd(), env=env, creationflags=flags)
+    for pid in reversed(calling_shells()):  # the outer shell first, so its window closes
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
+
+
+def main_in_window():
+    os.system("title Inkling Code")
+    try:
+        main()
+    except Exception:
+        traceback.print_exc()
+        input("Something went wrong. Press Enter to close.")
+
+
 if __name__ == "__main__":
-    main()
+    if sys.platform == "win32" and not os.environ.get(NEW_WINDOW_ENV) and "--here" not in sys.argv:
+        open_in_new_window()
+    else:
+        if "--here" in sys.argv:
+            sys.argv.remove("--here")
+        main_in_window()
