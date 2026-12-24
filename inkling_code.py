@@ -314,7 +314,7 @@ class Spinner:
         while not self.stop.wait(0.12):
             seconds = time.time() - self.started
             what = f"writing, {self.tokens} tokens" if self.tokens else "reading"
-            print(f"\r  {CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}Inkling is thinking... {seconds:.0f} s ({what}){RESET}   ",
+            print(f"\r  {CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}Thinking... {seconds:.0f} s ({what}){RESET}   ",
                   end="", flush=True)
             frame += 1
 
