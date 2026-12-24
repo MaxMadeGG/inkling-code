@@ -624,21 +624,57 @@ def calling_shells():
     return shells if shells and parent in WINDOW_PARENTS else []
 
 
+RECT_ENV = "INKLING_CODE_RECT"
+
+
+def console_rect():
+    """Position and size of this console's window in real pixels, as "x,y,w,h", or None."""
+    import ctypes
+    from ctypes import wintypes
+    ctypes.windll.user32.SetProcessDPIAware()  # HiDPI laptop: otherwise the numbers are scaled
+    window = ctypes.windll.kernel32.GetConsoleWindow()
+    rect = wintypes.RECT()
+    if not window or not ctypes.windll.user32.GetWindowRect(window, ctypes.byref(rect)):
+        return None
+    return f"{rect.left},{rect.top},{rect.right - rect.left},{rect.bottom - rect.top}"
+
+
+def move_to_old_spot():
+    """In the new window: take the place of the terminal it was typed in."""
+    import ctypes
+    spot = os.environ.pop(RECT_ENV, "")
+    try:
+        x, y, w, h = (int(n) for n in spot.split(","))
+    except ValueError:
+        return
+    ctypes.windll.user32.SetProcessDPIAware()
+    window = ctypes.windll.kernel32.GetConsoleWindow()
+    if window and w > 200 and h > 100:
+        ctypes.windll.user32.MoveWindow(window, x, y, w, h, True)
+        ctypes.windll.user32.SetForegroundWindow(window)
+
+
 def open_in_new_window():
     """Start Inkling Code in its own console window here, then close the window it was typed in."""
     flags = subprocess.CREATE_NEW_CONSOLE  # not a new process group: that turns Ctrl+C off
     command = [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]]
     env = {**os.environ, NEW_WINDOW_ENV: "1"}
+    shells = calling_shells()
+    spot = console_rect() if shells else None  # only copy the spot of a window that is about to close
+    if spot:
+        env[RECT_ENV] = spot
     try:
         subprocess.Popen(command, cwd=Path.cwd(), env=env, creationflags=flags | 0x01000000)  # BREAKAWAY_FROM_JOB
     except OSError:
         subprocess.Popen(command, cwd=Path.cwd(), env=env, creationflags=flags)
-    for pid in reversed(calling_shells()):  # the outer shell first, so its window closes
+    for pid in reversed(shells):  # the outer shell first, so its window closes
         subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
 
 
 def main_in_window():
     os.system("title Inkling Code")
+    if sys.platform == "win32":
+        move_to_old_spot()
     try:
         main()
     except Exception:
