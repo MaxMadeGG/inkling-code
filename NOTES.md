@@ -30,6 +30,14 @@ Where the project stands and why it works this way. Start here in a new session.
 - Errors go to `data/app.log` (pythonw has no console).
 - Tested with a fake llama-server (streaming + planner JSON) and screenshots via PrintWindow with the window created `focus=False`; not yet tried with the real model.
 
+## Inkling Code (2026-12-24)
+
+- `inkling_code.py` + `inkling-code.bat`: a small terminal coding agent on Inkling (imports `mino` for the server start/stop, `post_json` and `ANSWER_MARKER`, but has its own short system prompt). Ollama was asked about first; it can't load Inkling.
+- Each step is one `/completion` call with a `json_schema`: an `anyOf` with one shape per tool (`additionalProperties: false`, fields in a fixed order). The first version had one flat schema with all fields optional, and Inkling put edit's old text in `text` every time, so edits never matched; the per-tool shapes fixed that.
+- `edit` also matches loosely (ignores indentation and copied line numbers) when the exact text isn't found, and only if it matches one place.
+- Context 8192: before each step the prompt is measured with `/tokenize`; the oldest tool results (beyond the newest 2) are cut to their first line, then the oldest turns are dropped. Reply limit 1400 tokens per step.
+- Tested 2026-12-24 on a buggy `average.py`: read, edit, run, done in 4 steps, about 3 minutes. With two Godot editors open (16.5 GB free) llama-server died with Vulkan ErrorOutOfDeviceMemory; it now prints a plain "close Godot/Fusion" message. `INKLING_CODE_LOG=<file>` keeps every raw step.
+
 ## Files
 
 | File | Purpose |

@@ -37,6 +37,10 @@ In the input box, the arrow keys, Home, End and Delete work. Up brings back earl
 
 Memory is in `data/memory.db`. Back that file up to keep what Mino knows.
 
+## Inkling Code (coding agent)
+
+Type `inkling-code` in a terminal inside any project folder and give it a task, like "fix the crash in main.py". Inkling works one step at a time: list files, read, search, edit, write a file, run a command, then answer. Every edit shows a diff and every command waits for your yes (`a` = yes to everything for this task, or type why not). Ctrl+C stops a step, `/clear` forgets the session, `/exit` quits. It starts Inkling if it isn't running and stops it on exit. Close Godot and Fusion first: with them open the server runs out of memory. Each step takes about 30 s to a minute, so it suits small jobs.
+
 ## How it works
 
 Python makes the decisions and the model only writes the text. Small models can claim to have saved or searched without doing it, so that part is left to code.

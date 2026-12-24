@@ -1,0 +1,450 @@
+"""Inkling Code: a small coding agent in the terminal, running on the local Inkling 2 Mini.
+
+Type `inkling-code` in a project folder and give it a task. Each step, Inkling picks one tool
+(list, read, search, edit, write, run, done) as JSON. Edits and commands wait for a yes first.
+The context is only 8192 tokens, so old tool output is cut down as the session grows.
+"""
+
+import difflib
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import mino
+
+CONTEXT = 8192
+MAX_REPLY = 1400  # tokens per step; long enough for a medium edit
+PROMPT_LIMIT = CONTEXT - MAX_REPLY - 100
+MAX_STEPS = 25
+READ_LINES = 80
+MAX_LINE = 240
+MAX_LIST = 120
+MAX_MATCHES = 40
+MAX_RUN_OUTPUT = 2500
+RUN_TIMEOUT = 180
+KEEP_RESULTS = 2  # the newest tool results stay whole when trimming
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".godot", ".import", "venv", ".venv", "build", "dist", ".gradle"}
+LOG = os.environ.get("INKLING_CODE_LOG")  # set to a file path to keep every raw step
+TOOLS = ["list", "read", "search", "edit", "write", "run", "done"]
+
+FIELDS = {  # each tool's own fields, in the order Inkling writes them
+    "list": {"path": {"type": "string"}, "pattern": {"type": "string"}},
+    "read": {"path": {"type": "string"}, "start": {"type": "integer"}},
+    "search": {"pattern": {"type": "string"}, "path": {"type": "string"}},
+    "edit": {"path": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}},
+    "write": {"path": {"type": "string"}, "content": {"type": "string"}},
+    "run": {"command": {"type": "string"}},
+    "done": {"text": {"type": "string"}},
+}
+OPTIONAL = {"list": ["path", "pattern"], "read": ["start"], "search": ["path"]}
+# One shape per tool, so a field can't land in the wrong place (it put edit's old text in "text").
+SCHEMA = {"anyOf": [
+    {"type": "object",
+     "properties": {"thought": {"type": "string", "maxLength": 300}, "tool": {"const": tool}, **fields},
+     "required": ["thought", "tool"] + [f for f in fields if f not in OPTIONAL.get(tool, [])],
+     "additionalProperties": False}
+    for tool, fields in FIELDS.items()
+]}
+
+SYSTEM = """You are Inkling Code, a coding agent. You work in the folder {cwd} on Windows.
+Do the user's task with tools, one tool per reply. Reply with JSON only.
+
+Tools and their fields:
+- list: path (folder, default "."), pattern (optional, like *.py). Lists files, recursively.
+- read: path, start (line number, default 1). Shows {lines} numbered lines.
+- search: pattern (regex), path (optional file or folder). Shows matching lines.
+- edit: path, old, new. Replaces old with new. old must be exact text from the file, found once, without line numbers.
+- write: path, content. Creates a file, or replaces a whole file.
+- run: command (Windows cmd). For tests, builds, git, running scripts.
+- done: text. Your answer to the user. Ends your turn. Use it to ask a question too.
+
+Rules:
+- Read a file before you edit it. Copy old exactly, keep it short but unique.
+- Prefer small edits over rewriting whole files.
+- Keep thought to one or two sentences.
+- If a tool gives an error, fix the fields and try again.
+- When the task is done, check it if you can (run it or read it back), then use done.
+
+Top of the folder:
+{files}"""
+
+DIM, BOLD, RED, GREEN, CYAN, YELLOW, RESET = "\033[2m", "\033[1m", "\033[31m", "\033[32m", "\033[36m", "\033[33m", "\033[0m"
+
+
+class Ui:
+    def info(self, text):
+        print(f"{DIM}{text}{RESET}")
+
+
+# ---------- tools ----------
+
+def resolve(path):
+    path = (path or ".").strip().strip('"')
+    return (Path.cwd() / path).resolve()
+
+
+def show_path(path):
+    try:
+        return str(path.relative_to(Path.cwd()))
+    except ValueError:
+        return str(path)
+
+
+def walk(root, pattern=None):
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        for name in sorted(files):
+            if pattern and not fnmatch.fnmatch(name, pattern):
+                continue
+            yield Path(folder) / name
+
+
+def top_files():
+    entries = sorted(Path.cwd().iterdir(), key=lambda p: (p.is_file(), p.name.lower()))
+    names = [p.name + ("/" if p.is_dir() else "") for p in entries if p.name not in SKIP_DIRS]
+    more = f"\n... and {len(names) - 40} more" if len(names) > 40 else ""
+    return "\n".join(names[:40]) + more or "(empty folder)"
+
+
+def tool_list(step):
+    root = resolve(step.get("path"))
+    if not root.is_dir():
+        return f"Error: {show_path(root)} is not a folder."
+    files = []
+    for path in walk(root, step.get("pattern") or None):
+        files.append(show_path(path))
+        if len(files) > MAX_LIST:
+            files[-1] = "... more files, use a pattern or a smaller folder"
+            break
+    return "\n".join(files) or "No files."
+
+
+def read_text(path):
+    data = path.read_bytes()
+    if b"\0" in data[:4000]:
+        raise ValueError("binary file")
+    return data.decode("utf-8", errors="replace")
+
+
+def tool_read(step):
+    path = resolve(step.get("path"))
+    if not path.is_file():
+        return f"Error: no file {show_path(path)}."
+    try:
+        lines = read_text(path).splitlines()
+    except ValueError:
+        return "Error: that's a binary file."
+    start = max(1, int(step.get("start") or 1))
+    part = lines[start - 1:start - 1 + READ_LINES]
+    shown = "\n".join(f"{start + i:4} {line[:MAX_LINE]}" for i, line in enumerate(part))
+    end = start + len(part) - 1
+    tail = f"\n(lines {start}-{end} of {len(lines)}; read with start {end + 1} for more)" if end < len(lines) else f"\n(end of file, {len(lines)} lines)"
+    return (shown or "(no lines here)") + tail
+
+
+def tool_search(step):
+    try:
+        regex = re.compile(step.get("pattern") or "", re.IGNORECASE)
+    except re.error as error:
+        return f"Error: bad regex: {error}"
+    root = resolve(step.get("path"))
+    paths = [root] if root.is_file() else walk(root)
+    found = []
+    for path in paths:
+        try:
+            lines = read_text(path).splitlines()
+        except (ValueError, OSError):
+            continue
+        for number, line in enumerate(lines, 1):
+            if regex.search(line):
+                found.append(f"{show_path(path)}:{number}: {line.strip()[:MAX_LINE]}")
+                if len(found) >= MAX_MATCHES:
+                    return "\n".join(found) + "\n(more matches, narrow the search)"
+    return "\n".join(found) or "No matches."
+
+
+def show_diff(path, before, after):
+    diff = difflib.unified_diff(before.splitlines(), after.splitlines(), show_path(path), show_path(path), lineterm="", n=2)
+    for line in list(diff)[2:]:
+        colour = GREEN if line.startswith("+") else RED if line.startswith("-") else CYAN if line.startswith("@") else DIM
+        print(f"  {colour}{line}{RESET}")
+
+
+def find_loose(text, old):
+    """Find old in text when Inkling got the indentation wrong or copied line numbers.
+    Returns the exact text in the file, or None unless it matches exactly one place."""
+    want = [re.sub(r"^\s*\d+ ", "", line, count=1).strip() for line in old.strip("\n").splitlines()]
+    want = [line for line in want if line] or [""]
+    lines = text.splitlines(keepends=True)
+    hits = []
+    for i in range(len(lines)):
+        got, j = [], i
+        while j < len(lines) and len(got) < len(want):
+            if lines[j].strip():
+                got.append(lines[j].strip())
+            j += 1
+        if got == want and lines[i].strip():
+            hits.append("".join(lines[i:j]).rstrip("\r\n"))
+    return hits[0] if len(hits) == 1 else None
+
+
+def tool_edit(step, session):
+    path = resolve(step.get("path"))
+    old, new = step.get("old") or "", step.get("new") or ""
+    if not path.is_file():
+        return f"Error: no file {show_path(path)}. Use write to make a new file."
+    if not old.strip():
+        return "Error: old was empty. Put the exact text to replace in old, and its replacement in new."
+    text = read_text(path)
+    count = text.count(old) if old else 0
+    if count == 0 and old.strip():
+        loose = find_loose(text, old)
+        if loose is not None:
+            indent = re.match(r"\s*", loose).group()
+            first = re.match(r"\s*", new).group()
+            if indent != first:  # move new to the file's indentation
+                new = "\n".join(indent + line[len(first):] if line.startswith(first) else line for line in new.splitlines())
+            old, count = loose, 1
+    if count == 0:
+        return "Error: old text not found. Read the file again and copy old exactly, without line numbers."
+    if count > 1:
+        return f"Error: old text is in the file {count} times. Add nearby lines to old so it is found once."
+    after = text.replace(old, new, 1)
+    show_diff(path, text, after)
+    answer = session.confirm("Apply this edit?")
+    if answer is not True:
+        return answer
+    path.write_text(after, encoding="utf-8", newline="")
+    return f"Edited {show_path(path)}."
+
+
+def tool_write(step, session):
+    path = resolve(step.get("path"))
+    content = step.get("content") or ""
+    before = read_text(path) if path.is_file() else ""
+    print(f"  {YELLOW}{'Replace' if path.exists() else 'New file'} {show_path(path)}{RESET}")
+    show_diff(path, before, content)
+    answer = session.confirm("Write this file?")
+    if answer is not True:
+        return answer
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8", newline="")
+    return f"Wrote {show_path(path)} ({len(content.splitlines())} lines)."
+
+
+def tool_run(step, session):
+    command = (step.get("command") or "").strip()
+    if not command:
+        return "Error: no command."
+    print(f"  {YELLOW}> {command}{RESET}")
+    answer = session.confirm("Run this command?")
+    if answer is not True:
+        return answer
+    try:
+        result = subprocess.run(command, shell=True, capture_output=True, timeout=RUN_TIMEOUT, cwd=Path.cwd(),
+                                stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return f"Error: the command took over {RUN_TIMEOUT} s and was stopped."
+    output = (result.stdout + result.stderr).decode("utf-8", errors="replace").strip()
+    if len(output) > MAX_RUN_OUTPUT:
+        output = "(start cut off)\n" + output[-MAX_RUN_OUTPUT:]
+    for line in output.splitlines()[-12:]:
+        print(f"  {DIM}{line[:150]}{RESET}")
+    return f"Exit code {result.returncode}.\n{output or '(no output)'}"
+
+
+# ---------- the model ----------
+
+def build_prompt(messages):
+    body = {"messages": messages, **mino.NORMAL_REQUEST}
+    with mino.post_json("/apply-template", body, timeout=60) as response:
+        return json.load(response)["prompt"] + mino.ANSWER_MARKER
+
+
+def count_tokens(prompt):
+    with mino.post_json("/tokenize", {"content": prompt}, timeout=60) as response:
+        return len(json.load(response)["tokens"])
+
+
+def model_step(prompt):
+    """Stream one JSON step, showing a token counter. Ctrl+C stops it."""
+    body = {"prompt": prompt, "n_predict": MAX_REPLY, "json_schema": SCHEMA, "stream": True}
+    text, tokens, started = "", 0, time.time()
+    with mino.post_json("/completion", body, timeout=1800) as response:
+        for raw in response:
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line.startswith("data:"):
+                continue
+            data = json.loads(line[5:].strip())
+            text += data.get("content") or ""
+            tokens += 1
+            print(f"\r  {DIM}working... {tokens} tokens, {time.time() - started:.0f} s{RESET}   ", end="", flush=True)
+            if data.get("stop"):
+                break
+    print("\r" + " " * 50 + "\r", end="")
+    return text
+
+
+class Session:
+    def __init__(self):
+        self.history = []  # user tasks, model steps and tool results, without the system message
+        self.trust = False  # "a" at a prompt: stop asking for the rest of this task
+
+    def system(self):
+        return {"role": "system", "content": SYSTEM.format(cwd=Path.cwd(), lines=READ_LINES, files=top_files())}
+
+    def confirm(self, question):
+        if self.trust:
+            return True
+        try:
+            reply = input(f"  {BOLD}{question}{RESET} [y]es / [n]o / [a]ll for this task / or type why not: ").strip()
+        except EOFError:
+            reply = "n"
+        if reply.lower() in ("", "y", "yes"):
+            return True
+        if reply.lower() in ("a", "all"):
+            self.trust = True
+            return True
+        if reply.lower() in ("n", "no"):
+            return "The user said no. Ask with done if you don't know what they want instead."
+        return f"The user said no: {reply}"
+
+    def fit(self):
+        """Build the prompt, cutting old tool output (then old turns) until it fits the context."""
+        while True:
+            prompt = build_prompt([self.system()] + self.messages_for_model())
+            if count_tokens(prompt) <= PROMPT_LIMIT:
+                return prompt
+            results = [m for m in self.history if m["role"] == "user" and m["content"].startswith("Result of ")
+                       and not m.get("trimmed")]
+            if len(results) > KEEP_RESULTS:
+                message = results[0]
+                message["content"] = message["content"].split("\n", 1)[0] + "\n(old output removed to save space)"
+                message["trimmed"] = True
+            elif len(self.history) > 2:
+                self.history.pop(0)
+            else:
+                raise RuntimeError("This step doesn't fit in Inkling's 8k context. Try /clear or a smaller task.")
+
+    def messages_for_model(self):
+        return [{"role": m["role"], "content": m["content"]} for m in self.history]
+
+    def task(self, text):
+        self.trust = False
+        self.history.append({"role": "user", "content": text})
+        for _ in range(MAX_STEPS):
+            prompt = self.fit()
+            raw = model_step(prompt)
+            self.history.append({"role": "assistant", "content": raw})
+            if LOG:
+                with open(LOG, "a", encoding="utf-8") as log:
+                    log.write(raw + "\n")
+            try:
+                step = json.loads(raw)
+            except json.JSONDecodeError:
+                self.history.append({"role": "user", "content": "Result of reply: Error: your JSON was cut off. Make smaller edits or shorter content."})
+                print(f"  {RED}Inkling's reply was cut off, asking it to retry smaller.{RESET}")
+                continue
+            if step.get("thought"):
+                print(f"  {DIM}{step['thought']}{RESET}")
+            tool = step.get("tool")
+            if tool == "done":
+                print(f"\n{step.get('text') or '(done)'}\n")
+                return
+            print(f"{CYAN}* {tool}{RESET} {describe(step)}")
+            try:
+                result = run_tool(tool, step, self)
+            except (OSError, ValueError) as error:
+                result = f"Error: {error}"
+            if tool in ("list", "read", "search"):
+                lines = result.splitlines()
+                print(f"  {DIM}{len(lines)} lines{RESET}" if not result.startswith("Error") else f"  {RED}{result}{RESET}")
+            elif result.startswith("Error") or result.startswith("The user said no"):
+                print(f"  {RED}{result}{RESET}")
+            self.history.append({"role": "user", "content": f"Result of {tool}: {result}"})
+        print(f"{YELLOW}Stopped after {MAX_STEPS} steps. Type 'go on' to let it continue.{RESET}")
+
+
+def describe(step):
+    tool = step.get("tool")
+    if tool == "list":
+        return f"{step.get('path') or '.'} {step.get('pattern') or ''}"
+    if tool == "read":
+        return f"{step.get('path')} from line {step.get('start') or 1}"
+    if tool == "search":
+        return f"/{step.get('pattern')}/ in {step.get('path') or '.'}"
+    if tool in ("edit", "write"):
+        return step.get("path") or ""
+    return ""
+
+
+def run_tool(tool, step, session):
+    if tool == "list":
+        return tool_list(step)
+    if tool == "read":
+        return tool_read(step)
+    if tool == "search":
+        return tool_search(step)
+    if tool == "edit":
+        return tool_edit(step, session)
+    if tool == "write":
+        return tool_write(step, session)
+    if tool == "run":
+        return tool_run(step, session)
+    return f"Error: unknown tool {tool}."
+
+
+HELP = """Give it a task in plain words, like "add a --verbose flag to main.py".
+/clear  forget this session    /exit  quit (Ctrl+C stops a step)"""
+
+
+def main():
+    os.system("")  # turns on colours in the Windows console
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    print(f"{BOLD}Inkling Code{RESET} {DIM}in {Path.cwd()}{RESET}")
+    print(f"{DIM}{HELP}{RESET}")
+    process = None
+    try:
+        process = mino.start_server(Ui())
+        session = Session()
+        while True:
+            try:
+                text = input(f"{BOLD}> {RESET}").strip()
+            except EOFError:
+                break
+            if not text:
+                continue
+            if text in ("/exit", "/quit"):
+                break
+            if text == "/clear":
+                session = Session()
+                print(f"{DIM}Forgot the session.{RESET}")
+                continue
+            if text == "/help":
+                print(HELP)
+                continue
+            try:
+                session.task(text)
+            except KeyboardInterrupt:
+                print(f"\n{YELLOW}Stopped.{RESET}")
+            except (OSError, RuntimeError) as error:
+                if not mino.server_ready():
+                    print(f"{RED}Inkling's server stopped, most likely out of memory. Close Godot, Fusion or big "
+                          f"browser tabs, then restart inkling-code.{RESET}")
+                    break
+                print(f"{RED}{error}{RESET}")
+    except KeyboardInterrupt:
+        pass
+    except (OSError, RuntimeError) as error:
+        print(f"{RED}{error}{RESET}")
+    finally:
+        mino.stop_server(process)
+
+
+if __name__ == "__main__":
+    main()
