@@ -30,6 +30,7 @@ RUN_TIMEOUT = 180
 KEEP_RESULTS = 2  # the newest tool results stay whole when trimming
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".godot", ".import", "venv", ".venv", "build", "dist", ".gradle"}
 LOG = os.environ.get("INKLING_CODE_LOG")  # set to a file path to keep every raw step
+UNDO = []  # (file, its text before, or None if Inkling made it), newest last, for /undo
 TOOLS = ["list", "read", "search", "edit", "write", "run", "done"]
 
 FIELDS = {  # each tool's own fields, in the order Inkling writes them
@@ -219,6 +220,7 @@ def tool_edit(step, session):
     answer = session.confirm("Apply this edit?")
     if answer is not True:
         return answer
+    UNDO.append((path, text))
     path.write_text(after, encoding="utf-8", newline="")
     return f"Edited {show_path(path)}."
 
@@ -232,6 +234,7 @@ def tool_write(step, session):
     answer = session.confirm("Write this file?")
     if answer is not True:
         return answer
+    UNDO.append((path, before if path.is_file() else None))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8", newline="")
     return f"Wrote {show_path(path)} ({len(content.splitlines())} lines)."
@@ -291,15 +294,16 @@ def model_step(prompt):
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, always=False):
         self.history = []  # user tasks, model steps and tool results, without the system message
         self.trust = False  # "a" at a prompt: stop asking for the rest of this task
+        self.always = always  # /yes: stop asking for the whole session
 
     def system(self):
         return {"role": "system", "content": SYSTEM.format(cwd=Path.cwd(), lines=READ_LINES, files=top_files())}
 
     def confirm(self, question):
-        if self.trust:
+        if self.trust or self.always:
             return True
         try:
             reply = input(f"  {BOLD}{question}{RESET} [y]es / [n]o / [a]ll for this task / or type why not: ").strip()
@@ -400,14 +404,72 @@ def run_tool(tool, step, session):
 
 
 HELP = """Give it a task in plain words, like "add a --verbose flag to main.py".
-/clear  forget this session    /exit  quit (Ctrl+C stops a step)"""
+Commands:
+  /help      show this list (or just /)
+  /clear     forget this session and start fresh
+  /undo      put back the last file Inkling changed (again to go further back)
+  /yes       stop asking before edits and commands for this session (/yes again turns it off)
+  /context   how full Inkling's memory (8192 tokens) is
+  /files     show the top of this folder
+  /cd PATH   work in another folder (starts a fresh session)
+  /exit      quit (also /quit). Ctrl+C stops a step."""
+
+
+def undo(session):
+    if not UNDO:
+        return "Nothing to undo."
+    path, before = UNDO.pop()
+    if before is None:
+        path.unlink(missing_ok=True)
+        done = f"Deleted {show_path(path)}, which Inkling had made."
+    else:
+        path.write_text(before, encoding="utf-8", newline="")
+        done = f"Put {show_path(path)} back as it was."
+    session.history.append({"role": "user", "content": f"Result of undo: the user undid your last change. {done}"})
+    return done
+
+
+def command(text, session):
+    """Run a /command. Returns the session to keep using, or None to quit."""
+    name, _, arg = text.partition(" ")
+    name, arg = name.lower(), arg.strip().strip('"')
+    if name in ("/exit", "/quit"):
+        return None
+    if name in ("/", "/help", "/?"):
+        print(HELP)
+    elif name == "/clear":
+        session = Session(always=session.always)
+        print(f"{DIM}Forgot the session.{RESET}")
+    elif name == "/undo":
+        print(f"{DIM}{undo(session)}{RESET}")
+    elif name == "/yes":
+        session.always = not session.always
+        print(f"{YELLOW}Edits and commands now run without asking.{RESET}" if session.always
+              else f"{DIM}Asking before edits and commands again.{RESET}")
+    elif name == "/context":
+        used = count_tokens(build_prompt([session.system()] + session.messages_for_model()))
+        print(f"{DIM}{used} of {CONTEXT} tokens used ({used * 100 // CONTEXT}%), {MAX_REPLY} kept free for each reply. "
+              f"Old tool output gets cut when it fills up.{RESET}")
+    elif name == "/files":
+        print(top_files())
+    elif name == "/cd":
+        target = resolve(arg) if arg else Path.home()
+        if not target.is_dir():
+            print(f"{RED}No folder {target}.{RESET}")
+        else:
+            os.chdir(target)
+            session = Session(always=session.always)
+            print(f"{DIM}Now in {Path.cwd()}, fresh session.{RESET}")
+    else:
+        print(f"{RED}Unknown command {name}. Type /help for the list.{RESET}")
+    return session
 
 
 def main():
     os.system("")  # turns on colours in the Windows console
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print(f"{BOLD}Inkling Code{RESET} {DIM}in {Path.cwd()}{RESET}")
-    print(f"{DIM}{HELP}{RESET}")
+    print(f"{DIM}Type a task, or /help for the commands.{RESET}")
     process = None
     try:
         process = mino.start_server(Ui())
@@ -419,14 +481,10 @@ def main():
                 break
             if not text:
                 continue
-            if text in ("/exit", "/quit"):
-                break
-            if text == "/clear":
-                session = Session()
-                print(f"{DIM}Forgot the session.{RESET}")
-                continue
-            if text == "/help":
-                print(HELP)
+            if text.startswith("/"):
+                session = command(text, session)
+                if session is None:
+                    break
                 continue
             try:
                 session.task(text)
