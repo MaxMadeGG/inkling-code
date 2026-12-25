@@ -6,14 +6,10 @@ A local AI chatbot and assistant for hardware and software projects. You can cha
 
 1. Install [Python](https://python.org). Put Unsloth's llama.cpp build in `%USERPROFILE%\inkling-test\bin\llama` and `Inkling-2-Mini-UD-Q3_K_XL.gguf` (13.6 GB, from huggingface.co/unsloth/Inkling-2-Mini-GGUF) in `%USERPROFILE%\inkling-test\model`, or point `MINO_LLAMA_HOME` somewhere else.
 2. Double-click `setup.bat` to install the PDF reader.
-3. Press Ctrl+Alt+M (or run `pythonw mino_app.py`) for the chat window, or double-click `mino.bat` for the terminal version.
+3. Type `inkling-code` in a terminal for the coding agent, or `mino` (or double-click `mino.bat`) to chat.
 4. For proper web search, get a free key at [tavily.com](https://tavily.com) and type `/key tvly-yourkey` in Mino. Without one, Mino falls back to basic search.
 
 You can also ask a single question: `mino.bat what is the ESP32-S3 flash size?`
-
-## The chat window
-
-Saved chats in the sidebar, a **PDF** button (or drag a datasheet in) to ask about a PDF in that chat, a **Think** switch for slow careful answers, and Stop (or Esc) while Mino answers. The sidebar shows whether Inkling is loading or ready; closing the window frees its memory. Ctrl+N starts a new chat.
 
 ## Using it
 
@@ -39,7 +35,7 @@ Memory is in `data/memory.db`. Back that file up to keep what Mino knows.
 
 ## Inkling Code (coding agent)
 
-Type `inkling-code` in a terminal inside any project folder and give it a task, like "fix the crash in main.py". Inkling works one step at a time: list files, read, search, edit, write a file, run a command, then answer. Every edit shows a diff and every command waits for you: Enter = yes, Esc = no (then you can type why, or Enter to skip), A = yes to everything for this task. Typing just `inkling` works too. It runs right in the terminal you typed it in (`inkling --window` opens its own window at the same spot instead); a spinner shows while Inkling works. Ctrl+C stops a step. Commands: `/help` (or `/`) lists them, `/clear` forgets the session, `/undo` puts back the last file it changed, `/yes` stops the yes/no questions for the session, `/context` shows how full the 8k context is, `/files` shows the folder, `/cd PATH` moves to another folder, `/exit` quits. It starts Inkling if it isn't running and stops it on exit. Close Godot and Fusion first: with them open the server runs out of memory. Each step takes about 30 s to a minute, so it suits small jobs.
+Type `inkling-code` in a terminal inside any project folder and give it a task, like "fix the crash in main.py". Inkling works one step at a time: list files, read, search, edit, write a file, run a command, then answer. Every edit shows a diff and every command waits for you: Enter = yes, Esc = no (then you can type why, or Enter to skip), A = yes to everything for this task. Typing just `inkling` works too. It runs right in the terminal you typed it in (`inkling --window` opens its own window at the same spot instead); you can type while Inkling works, and it sees your message at its next step. Ctrl+C stops a step. Commands: `/help` (or `/`) lists them, `/clear` forgets the session, `/undo` puts back the last file it changed, `/yes` stops the yes/no questions for the session, `/context` shows how full the 8k context is, `/files` shows the folder, `/cd PATH` moves to another folder, `/exit` quits. It starts Inkling if it isn't running and stops it on exit. Close Godot and Fusion first: with them open the server runs out of memory. Each step takes about 30 s to a minute, so it suits small jobs.
 
 ## How it works
 

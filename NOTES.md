@@ -6,11 +6,11 @@ Where the project stands and why it works this way. Start here in a new session.
 
 - **Runs on Inkling 2 Mini (since 2026-11-22)** through Unsloth's llama.cpp build (b12776-mix Vulkan since 2026-11-28, was b12588-mix), not Ollama: Ollama can't load Inkling, and it was uninstalled on 2026-11-28. `start_server` in `mino.py` starts `llama-server` minimized from `%USERPROFILE%\inkling-test` (`MINO_LLAMA_HOME`), waits for `/health`, and `stop_server` closes it on exit to free about 15 GB; an already-running server is used and left alone. Requests use the OpenAI-style `/v1/chat/completions` (`model_request`, `model_chat` streaming, `model_json` with `response_format` json_schema). The desktop pet was removed the same day as not useful; Qwen3 8B was deleted.
 
-- Inkling can't fully stop thinking: `reasoning_effort: none` (template kwarg) only keeps it short, so answers take about 30 s to 3 min at about 6-7 tokens/s on the 780M. `/think` sets it to `high`. `-c 16384` crashed with Vulkan out of memory, so the context is 8192. Typing `Mino` in a terminal opens the terminal version. Ctrl+Alt+M (`Mino.lnk` in the Start Menu Programs folder) opens the chat app: `pythonw mino_app.py`.
+- Inkling can't fully stop thinking: `reasoning_effort: none` (template kwarg) only keeps it short, so answers take about 30 s to 3 min at about 6-7 tokens/s on the 780M. `/think` sets it to `high`. `-c 16384` crashed with Vulkan out of memory, so the context is 8192. Typing `Mino` in a terminal opens the terminal version.
 - Python does all arithmetic through a built-in calculator (see Decisions).
 - Keep the name Mino, not the model's name: the model underneath has changed before (Mistral, Llama 3.1, Qwen3, now Inkling 2 Mini).
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
-- Folder renamed from `C:/Users/lucie/mino` to `C:/Users/lucie/inkling-code` on 2026-12-25, like the repo. User PATH, the PowerShell profile and Start Menu `Mino.lnk` point there. The app is still called Mino.
+- Folder renamed from `C:/Users/lucie/mino` to `C:/Users/lucie/inkling-code` on 2026-12-25, like the repo. User PATH, the PowerShell profile point there. The chat assistant in `mino.py` is still called Mino.
 - Renamed to Mino on 2026-11-23 (Made's choice). Before that it was Ohmie (2026-11-22, from the ohm; repo MaxMadeGG/OhmieAI (later MinoAI, renamed inkling-code by the user on 2026-12-25), folder `C:/Users/lucie/ohmie`, Ctrl+Alt+O) and Moose (repo MaxMadeGG/MooseAI, folder `C:/Users/lucie/moose`). `/undo` still accepts `Moose improve:` and `Ohmie improve:` commits.
 - **No logo (2026-11-28):** Made decided Mino has no logo or mascot. The copper sprite is gone from the terminal, the app and the window icon (Windows shows the default Python icon). Don't add one back.
 - Mino doesn't mention Claude Code. That was removed on request, and a test enforces it.
@@ -22,6 +22,7 @@ Where the project stands and why it works this way. Start here in a new session.
 
 ## The chat app (2026-11-23)
 
+- REMOVED 2026-12-25: the user only wants the terminal tools now. `mino_app.py`, `app/`, `tests/test_app.py` and the Start Menu shortcut (Ctrl+Alt+M) are gone, last in commit 38dfdb9. Its chats are still in `data/memory.db`. The rest of this section is history.
 - `mino_app.py` + `app/index.html`: a pywebview window (WebView2, no browser UI), dark, Ollama-like. Made asked for "like an app, no browser". pywebview 6.2.1 + pythonnet 3.2.1 work on Python 3.14.
 - Answers go through the same `mino.ask`, so memory, search, calculator and learning behave as in the terminal. Slash commands are terminal-only.
 - Chats live in `app_chats` / `app_messages` in `memory.db` (the terminal's single `chat` table is separate). Titles come from the first question. `for_model` drops questions that never got an answer so the roles keep alternating.
@@ -55,7 +56,6 @@ Where the project stands and why it works this way. Start here in a new session.
 | `mino.py` | Chat, memory, search, PDF reading, commands, safety rules |
 | `mino_ui.py` | Terminal look, input box, key reading |
 | `mino_improve.py` | `/improve` and `/undo` |
-| `mino_app.py`, `app/index.html` | The chat window |
 | `persona.json` | Personality and facts, which `/improve` can edit |
 | `tests/test_mino.py` | Decides whether a change survives |
 
