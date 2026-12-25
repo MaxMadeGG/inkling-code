@@ -6,6 +6,7 @@ The context is only 8192 tokens, so old tool output is cut down as the session g
 """
 
 import _thread
+import contextlib
 import ctypes
 import difflib
 import fnmatch
@@ -13,6 +14,7 @@ import http.client
 import json
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -20,6 +22,7 @@ import textwrap
 import threading
 import time
 import traceback
+import urllib.parse
 from pathlib import Path
 
 import inkling_chat
@@ -184,6 +187,10 @@ def console_keys():
 LEFT, UP, RIGHT, DOWN, HOME, END, DELETE = 0x25, 0x26, 0x27, 0x28, 0x24, 0x23, 0x2E
 
 
+class Leave(Exception):
+    """The user typed a command that ends the task: /exit, /clear or /cd. It waits in TYPED.queue."""
+
+
 class Typed:
     """The line the user types on, also while Inkling works. Enter puts it in the queue."""
 
@@ -191,6 +198,8 @@ class Typed:
         self.draft, self.pos, self.queue = "", 0, []
         self.old, self.back = [], 0  # earlier messages for the up arrow, and how far back it is
         self.rows = 0  # how far the cursor is below the top of the drawn box; 0 = not drawn
+        self.session = None  # the one that is working, for commands typed meanwhile
+        self.leave = False  # a command that ends the task was typed
 
     def set(self, text):
         self.draft, self.pos = text, len(text)
@@ -260,16 +269,43 @@ class Typed:
         self.rows = 0
 
     def show_sent(self, sent):
+        """Show what was sent while Inkling works. Commands run right away, messages wait for its next step."""
         for text in sent:
+            if self.leave:
+                return  # the rest stays queued and runs after the task has stopped
+            if ends_task(text):
+                self.leave = True
+                return
             bar(text)
-            under("Runs when this task is done" if text.startswith("/") else "Inkling sees this at its next step")
+            if text.startswith("/"):
+                self.queue.remove(text)
+                waiting = len(self.queue)
+                try:
+                    command(text, self.session)
+                except Exception as error:  # a failed command mustn't stop the task or the spinner
+                    print(f"{RED}{error}{RESET}")
+                if len(self.queue) > waiting:  # /search QUESTION
+                    under("Inkling sees the question at its next step")
+            else:
+                under("Inkling sees this at its next step")
             print()
 
+    def check_leave(self):
+        if self.leave:
+            raise Leave
+
     def take_messages(self):
-        """The queued messages for Inkling. Slash commands stay queued until the task is over."""
-        messages = [text for text in self.queue if not text.startswith("/")]
-        self.queue = [text for text in self.queue if text.startswith("/")]
+        """The queued messages for Inkling."""
+        messages, self.queue = self.queue, []
         return messages
+
+    def stopped(self):
+        """After a stopped task: put unsent messages back at the prompt instead of starting Inkling again.
+        A command that ended the task stays queued, with anything typed after it."""
+        first = next((i for i, text in enumerate(self.queue) if text.startswith("/")), len(self.queue))
+        unsent, self.queue = self.queue[:first], self.queue[first:]
+        self.set(" ".join(unsent + [self.draft]).strip())
+        self.leave = False
 
     def finish_draft(self):
         """Before a yes/no question: let the user finish what they were typing, so it can't answer the question."""
@@ -289,7 +325,7 @@ class Typed:
 
 
 TYPED = Typed()
-SEND_KEYS = f"{DIM}Enter sends it to Inkling, Esc clears it"
+SEND_KEYS = f"{DIM}Enter sends it, Esc clears it"
 
 
 def ask_task(always=False, web=False):
@@ -496,6 +532,8 @@ def tool_edit(step, session):
     answer = session.confirm("Apply this edit?")
     if answer is not True:
         return answer
+    if read_text(path) != text:  # an /undo typed just before the question
+        return "Error: the file changed in the meantime. Read it again."
     UNDO.append((path, text))
     path.write_text(after, encoding="utf-8", newline="")
     return f"Edited {show_path(path)}."
@@ -509,7 +547,7 @@ def tool_write(step, session):
     answer = session.confirm("Write this file?")
     if answer is not True:
         return answer
-    UNDO.append((path, before if path.is_file() else None))
+    UNDO.append((path, read_text(path) if path.is_file() else None))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8", newline="")
     return f"Wrote {show_path(path)} ({len(content.splitlines())} lines)."
@@ -532,6 +570,7 @@ def tool_web(step, session):
             return f"Error: the web search failed: {str(error)[:200]}"
         others = "\n".join(f"{r['title'][:100]}\n{r['url']}\n{r['snippet'][:200]}" for r in results)
         for result in results[:3]:
+            TYPED.check_leave()
             try:
                 page = inkling_chat.read_page(result["url"], query)
             except failed:
@@ -541,6 +580,24 @@ def tool_web(step, session):
     return f"Search results {warning}:\n{others}"
 
 
+def run_command(command):
+    """Returns (exit code, output). The code is None if it took too long or the user left the task."""
+    process = subprocess.Popen(command, shell=True, cwd=Path.cwd(), stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    deadline = time.time() + RUN_TIMEOUT
+    try:
+        while time.time() < deadline and not TYPED.leave:
+            try:
+                out, errors = process.communicate(timeout=0.2)
+            except subprocess.TimeoutExpired:
+                continue
+            return process.returncode, (out + errors).decode("utf-8", errors="replace").strip()
+        return None, ""
+    finally:
+        if process.poll() is None:  # /T: also what the command started itself
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+
+
 def tool_run(step, session):
     command = (step.get("command") or "").strip()
     if not command:
@@ -548,23 +605,21 @@ def tool_run(step, session):
     answer = session.confirm("Run this command?")
     if answer is not True:
         return answer
-    try:
-        with Spinner("Running..."):
-            result = subprocess.run(command, shell=True, capture_output=True, timeout=RUN_TIMEOUT, cwd=Path.cwd(),
-                                    stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired:
+    with Spinner("Running..."):
+        code, output = run_command(command)
+    TYPED.check_leave()
+    if code is None:
         return f"Error: the command took over {RUN_TIMEOUT} s and was stopped."
-    output = (result.stdout + result.stderr).decode("utf-8", errors="replace").strip()
     if len(output) > MAX_RUN_OUTPUT:
         output = "(start cut off)\n" + output[-MAX_RUN_OUTPUT:]
     lines = output.splitlines()
-    under("Finished without errors" if result.returncode == 0 else f"Failed (exit code {result.returncode})",
-          GREEN if result.returncode == 0 else RED)
+    under("Finished without errors" if code == 0 else f"Failed (exit code {code})",
+          GREEN if code == 0 else RED)
     if len(lines) > 12:
         print(f"    {DIM}... {len(lines) - 12} earlier lines{RESET}")
     for line in lines[-12:]:
         print(f"    {DIM}{line.expandtabs(4)[:width() - 4]}{RESET}")
-    return f"Exit code {result.returncode}.\n{output or '(no output)'}"
+    return f"Exit code {code}.\n{output or '(no output)'}"
 
 
 # ---------- the model ----------
@@ -633,8 +688,9 @@ def model_step(prompt, web=False):
     """Stream one JSON step, showing a token counter. Ctrl+C stops it."""
     body = {"prompt": prompt, "n_predict": MAX_REPLY, "json_schema": schema(web), "stream": True}
     text = ""
-    with Spinner() as spinner, inkling_chat.post_json("/completion", body, timeout=1800) as response:
+    with Spinner() as spinner, stream("/completion", body) as response:
         for raw in response:
+            TYPED.check_leave()
             line = raw.decode("utf-8", errors="replace").strip()
             if not line.startswith("data:"):
                 continue
@@ -643,7 +699,28 @@ def model_step(prompt, web=False):
             spinner.tokens += 1
             if data.get("stop"):
                 break
+    TYPED.check_leave()
     return text
+
+
+@contextlib.contextmanager
+def stream(path, body):
+    """Like inkling_chat.post_json, but Ctrl+C and leaving also work while Inkling is still reading the prompt.
+    Closing the connection makes the server stop. The wait is in short bits because on Windows nothing
+    wakes a blocked read (shutting the socket down from another thread didn't)."""
+    connection = http.client.HTTPConnection(urllib.parse.urlsplit(inkling_chat.SERVER_URL).netloc, timeout=1800)
+    try:
+        connection.request("POST", path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        while not select.select([connection.sock], [], [], 0.1)[0]:
+            TYPED.check_leave()
+        response = connection.getresponse()
+        with response:
+            if response.status != 200:
+                raise RuntimeError(f"Inkling's server gave error {response.status}: "
+                                   f"{response.read(300).decode('utf-8', errors='replace')}")
+            yield response
+    finally:
+        connection.close()
 
 
 class Session:
@@ -669,6 +746,9 @@ class Session:
         else:
             import msvcrt
             TYPED.finish_draft()
+            TYPED.check_leave()
+            if self.always:  # /yes was typed just now
+                return True
             print(f"\n  {BOLD}{question}{RESET}\n  {DIM}Enter = yes   Esc = no   A = yes to all for this task{RESET}  ", end="", flush=True)
             while True:
                 key = msvcrt.getwch()
@@ -720,6 +800,7 @@ class Session:
 
     def task(self, text):
         self.trust = False
+        TYPED.session, TYPED.leave = self, False
         started = time.time()
         self.history.append({"role": "user", "content": text})
         print()
@@ -727,8 +808,9 @@ class Session:
             for message in TYPED.take_messages():
                 self.history.append({"role": "user", "content": f"The user added this while you were working: {message}"})
             prompt = self.fit()
+            place = len(self.history)
             raw = model_step(prompt, self.web)
-            self.history.append({"role": "assistant", "content": raw})
+            self.history.insert(place, {"role": "assistant", "content": raw})  # before an /undo typed meanwhile
             if LOG:
                 with open(LOG, "a", encoding="utf-8") as log:
                     log.write(raw + "\n")
@@ -830,7 +912,15 @@ Commands:
   /files     show the top of this folder
   /cd PATH   work in another folder (starts a fresh session)
   /exit      quit (also /quit). Ctrl+C stops a step.
-You can type while Inkling works: Enter sends it, and Inkling sees it at its next step."""
+You can type while Inkling works. Messages reach it at its next step, and commands run right away
+(/clear, /cd and /exit stop the task first)."""
+
+
+def ends_task(text):
+    """True for commands that can't run beside a task, so it has to stop first."""
+    name, _, arg = text.partition(" ")
+    name, arg = name.lower(), arg.strip().strip('"')
+    return name in ("/exit", "/quit", "/clear") or name == "/cd" and (not arg or resolve(arg).is_dir())
 
 
 def undo(session):
@@ -967,10 +1057,9 @@ def main():
                 continue
             try:
                 session.task(text)
-            except KeyboardInterrupt:
+            except (KeyboardInterrupt, Leave):
                 print(f"\n{YELLOW}Stopped.{RESET}")
-                # Unsent messages go back to the prompt instead of starting Inkling again.
-                TYPED.set(" ".join(TYPED.take_messages() + [TYPED.draft]).strip())
+                TYPED.stopped()
             except (OSError, RuntimeError) as error:
                 if not inkling_chat.server_ready():
                     print(f"{RED}Inkling's server stopped, most likely out of memory. Close Godot, Fusion or big "

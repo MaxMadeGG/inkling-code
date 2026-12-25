@@ -40,7 +40,7 @@ Inkling works one step at a time: it lists files, reads, searches, edits, writes
 | Esc | No. You can then type why, or press Enter to skip |
 | A | Yes to everything for this task |
 
-You can type while Inkling works. Enter sends the message, and Inkling sees it at its next step. The arrow keys, Home, End and Delete work, Up brings back earlier messages, and Esc clears the line. Ctrl+C stops a step.
+You can type while Inkling works. Enter sends the message, and Inkling sees it at its next step. Commands like `/help` run right away; `/clear`, `/cd` and `/exit` stop the task first. The arrow keys, Home, End and Delete work, Up brings back earlier messages, and Esc clears the line. Ctrl+C stops a step.
 
 | Command | What it does |
 |---|---|
