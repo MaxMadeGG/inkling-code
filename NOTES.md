@@ -1,4 +1,4 @@
-# Mino handover notes
+# Inkling Code handover notes (the project was called Mino)
 
 Where the project stands and why it works this way. Start here in a new session. `README.md` covers how to use it.
 
@@ -46,6 +46,8 @@ Where the project stands and why it works this way. Start here in a new session.
 - Look (2026-12-25, modelled on Claude Code): the typed task is redrawn as a grey bar (`ask_task`), thoughts are grey, each step is a bullet in plain words (`describe`) with its result under it (`under`, `summary`), diffs have line numbers and red/green backgrounds (`show_diff`), and the answer ends with time and steps. Only symbols Consolas can draw (● └ ─); fancier ones show as boxes. Bright colours because the user's PowerShell window is blue. The faint code (2m) isn't used, grey is 38;5;245.
 - Typing while it works (2026-12-25): the Spinner thread also reads keys and draws a typing line under itself (`Typed`). Enter queues a message, which goes into the history before the next step; /commands wait until the task is over; a half-typed draft just stays in the box at the next prompt. Before a yes/no question an unfinished draft must be sent or cleared, so typing can't answer it. Ctrl+C puts unsent messages back at the prompt. Keys are read with ReadConsoleInputW, because msvcrt.getwch ignores repeat counts and lost double letters. Tested in a real console with scripted replies, not yet with the real model; Ctrl+C with queued messages not tested.
 - The place to type looks like Claude Code's: a thin grey line above and below, `>` and white text, and a footer (`type_box`). No filled background, the user hated that. `Typed` is its own small line editor (arrows, Home/End, Delete, up/down for earlier messages, Ctrl+Backspace, wraps inside the lines, at most 8 rows show), used at the prompt and under the spinner. `input()` was dropped there because its wrapped text ran into the bottom line; piped runs still use it.
+- Not tested yet (2026-12-25): the real model with a message added mid-task, Ctrl+C with queued messages, pasting, up arrow, Delete, resizing while typing.
+- Testing the look without the model: replace `build_prompt`, `count_tokens` and `model_step` (return scripted JSON steps, with a `Spinner` and a short sleep) and run a `Session` in a new conhost window. Find it with FindWindow("ConsoleWindowClass", title), type with PostMessage WM_CHAR, screenshot with PrintWindow after SetProcessDPIAware.
 - Spinner: a thread redraws `| / - \` with seconds and "reading" / "writing, N tokens" every 0.12 s, so it moves during prompt reading too.
 - Tested 2026-12-24 on a buggy `average.py`: read, edit, run, done in 4 steps, about 3 minutes. With two Godot editors open (16.5 GB free) llama-server died with Vulkan ErrorOutOfDeviceMemory; it now prints a plain "close Godot/Fusion" message. `INKLING_CODE_LOG=<file>` keeps every raw step.
 
