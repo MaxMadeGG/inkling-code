@@ -299,7 +299,7 @@ def ask_task(always=False, web=False):
     footer = (f"{YELLOW}yes to everything on{RESET} {DIM}(/yes to turn off)" if always
               else f"{DIM}asks before edits and commands (/yes to change, /help for more)")
     if web:
-        footer = f"{CYAN}web search on{RESET}   {footer}"
+        footer = f"{CYAN}web search on{RESET}" + (f"   {footer}" if always else "")
     drawn_at = None
     try:
         while True:
