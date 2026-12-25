@@ -5,6 +5,8 @@ Type `inkling-code` in a project folder and give it a task. Each step, Inkling p
 The context is only 8192 tokens, so old tool output is cut down as the session grows.
 """
 
+import _thread
+import ctypes
 import difflib
 import fnmatch
 import json
@@ -123,18 +125,132 @@ def under(text, colour=DIM):
         print(f"  {DIM}{'└' if i == 0 else ' '}{RESET} {colour}{line}{RESET}")
 
 
+def bar(text):
+    """What the user typed, as a grey bar so it's easy to find when scrolling back."""
+    for i, line in enumerate(wrap(text, 3)):
+        print(f"{BAR}{('> ' if i == 0 else '  ') + line:<{width()}}{RESET}")
+
+
+def on_screen():
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+class KeyRecord(ctypes.Structure):
+    """Windows' INPUT_RECORD, holding a KEY_EVENT_RECORD (type 1)."""
+    _fields_ = [("type", ctypes.c_ushort), ("down", ctypes.c_int), ("repeat", ctypes.c_ushort),
+                ("key", ctypes.c_ushort), ("scan", ctypes.c_ushort), ("char", ctypes.c_ushort),
+                ("state", ctypes.c_uint)]
+
+
+def console_keys(put=None):
+    """The characters waiting in the console, without blocking; or puts characters there.
+    Not msvcrt.getwch: that ignores repeat counts, so fast double letters and held keys got lost."""
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.GetStdHandle.restype = ctypes.c_void_p
+    handle, count = ctypes.c_void_p(kernel.GetStdHandle(-10)), ctypes.c_uint()
+    if put is not None:
+        units = put.encode("utf-16-le", "surrogatepass")
+        codes = [int.from_bytes(units[i:i + 2], "little") for i in range(0, len(units), 2)]
+        records = (KeyRecord * len(codes))(*[KeyRecord(1, 1, 1, 0, 0, code, 0) for code in codes])
+        kernel.WriteConsoleInputW(handle, records, len(codes), ctypes.byref(count))
+        return ""
+    kernel.GetNumberOfConsoleInputEvents(handle, ctypes.byref(count))
+    if not count.value:
+        return ""
+    records = (KeyRecord * count.value)()
+    kernel.ReadConsoleInputW(handle, records, count.value, ctypes.byref(count))
+    return "".join(chr(r.char) * max(1, r.repeat) for r in records[:count.value]
+                   if r.type == 1 and r.char and (r.down or r.key == 0x12))  # 0x12: Alt+number codes come on release
+
+
+class Typed:
+    """What the user types while Inkling works. Enter puts it in the queue; the rest stays in draft."""
+
+    def __init__(self):
+        self.draft, self.queue = "", []
+
+    def poll(self):
+        """Take the waiting keys without blocking. Returns (any key pressed, messages finished with Enter)."""
+        keys, sent = console_keys(), []
+        for key in keys:
+            if key == "\x03":
+                _thread.interrupt_main()
+            elif key == "\r":
+                text = self.draft.encode("utf-16", "surrogatepass").decode("utf-16", "replace").strip()
+                self.draft = ""
+                if text:
+                    sent.append(text)
+            elif key == "\x1b":
+                self.draft = ""
+            elif key == "\x08":
+                self.draft = self.draft[:-1]
+            elif key == "\x7f":  # Ctrl+Backspace: the last word
+                self.draft = self.draft.rstrip().rpartition(" ")[0]
+            elif key == "\t" or key >= " ":
+                self.draft += " " if key == "\t" else key
+        self.queue += sent
+        return bool(keys), sent
+
+    def line(self, hint):
+        """The typing line, with the cursor left at its end."""
+        if not self.draft:
+            return f"\r{BOLD}>{RESET} {DIM}{hint[:width() - 3]}{RESET}\033[K\r\033[2C"
+        return f"\r{BOLD}>{RESET} {self.draft[-(width() - 3):]}\033[K"
+
+    def show_sent(self, sent):
+        for text in sent:
+            bar(text)
+            under("Runs when this task is done" if text.startswith("/") else "Inkling sees this at its next step")
+            print()
+
+    def take_messages(self):
+        """The queued messages for Inkling. Slash commands stay queued until the task is over."""
+        messages = [text for text in self.queue if not text.startswith("/")]
+        self.queue = [text for text in self.queue if text.startswith("/")]
+        return messages
+
+    def finish_draft(self):
+        """Before a yes/no question: let the user finish what they were typing, so it can't answer the question."""
+        self.show_sent(self.poll()[1])
+        if not self.draft:
+            return
+        print(f"\n  {YELLOW}Inkling has a question. First finish your message: Enter sends it, Esc clears it.{RESET}")
+        sent = []
+        while self.draft and not sent:
+            print(self.line(""), end="", flush=True)
+            time.sleep(0.03)
+            sent = self.poll()[1]
+        print("\r\033[K", end="")
+        self.show_sent(sent)
+
+    def give_back(self):
+        """Put the draft in the console's own key buffer, so input() starts with it and it can be edited."""
+        console_keys(put=self.draft)
+        self.draft = ""
+
+
+TYPED = Typed()
+
+
 def ask_task():
-    """Read what the user types, then redraw it as a bar so it's easy to find when scrolling back."""
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+    """The next thing to do: what was queued while Inkling worked, or else what the user types now."""
+    if not on_screen():
         return input("> ").strip()
+    TYPED.poll()
+    if TYPED.queue:
+        text = TYPED.queue.pop(0)
+        bar(text)
+        return text
     print(f"{DIM}{'─' * width()}{RESET}")
+    if TYPED.draft:
+        TYPED.give_back()
     text = input(f"{BOLD}> {RESET}")
     size = shutil.get_terminal_size()
     rows = (len(text) + 2) // size.columns + 1
     if rows < size.lines - 2:  # go back up over the line above and the typed text
         print(f"\033[{rows + 1}A\r\033[J", end="")
-        for i, line in enumerate(wrap(text.strip(), 3) if text.strip() else []):
-            print(f"{BAR}{('> ' if i == 0 else '  ') + line:<{width()}}{RESET}")
+        if text.strip():
+            bar(text.strip())
     return text.strip()
 
 
@@ -344,8 +460,9 @@ def tool_run(step, session):
     if answer is not True:
         return answer
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, timeout=RUN_TIMEOUT, cwd=Path.cwd(),
-                                stdin=subprocess.DEVNULL)
+        with Spinner("Running..."):
+            result = subprocess.run(command, shell=True, capture_output=True, timeout=RUN_TIMEOUT, cwd=Path.cwd(),
+                                    stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return f"Error: the command took over {RUN_TIMEOUT} s and was stopped."
     output = (result.stdout + result.stderr).decode("utf-8", errors="replace").strip()
@@ -375,23 +492,44 @@ def count_tokens(prompt):
 
 
 class Spinner:
-    """Spins on its own thread while Inkling works, so it moves even before the first token."""
+    """Spins on its own thread while Inkling works, so it moves even before the first token.
+    Under it is a line where the user can type meanwhile. Nothing else may print while it runs."""
     FRAMES = "|/-\\"
 
-    def __init__(self):
+    def __init__(self, label="Reading..."):
+        self.label = label
         self.tokens = 0
         self.started = time.time()
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.spin, daemon=True)
+        self.typing = on_screen()
+        self.drawn = False
+
+    def clear(self):
+        if self.drawn:
+            print("\033[1A\r\033[J" if self.typing else "\r\033[K", end="", flush=True)
+        self.drawn = False
+
+    def draw(self, frame):
+        what = f"Writing... {self.tokens} tokens," if self.tokens else self.label
+        line = f"{what} {time.time() - self.started:.0f} s (Ctrl+C to stop)"
+        line = f"\r{CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}{line[:width() - 3]}{RESET}\033[K"
+        if self.typing:
+            up = "\033[1A" if self.drawn else ""
+            line = f"\033[?25l{up}{line}\n{TYPED.line('You can type here while Inkling works')}\033[?25h"
+        print(line, end="", flush=True)
+        self.drawn = True
 
     def spin(self):
-        frame = 0
-        while not self.stop.wait(0.12):
-            seconds = time.time() - self.started
-            what = f"Writing... {self.tokens} tokens," if self.tokens else "Reading..."
-            line = f"{what} {seconds:.0f} s (Ctrl+C to stop)"
-            print(f"\r{CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}{line[:width() - 3]}{RESET}\033[K", end="", flush=True)
-            frame += 1
+        ticks = 0
+        while not self.stop.wait(0.03):
+            pressed, sent = TYPED.poll() if self.typing else (False, [])
+            if sent:
+                self.clear()
+                TYPED.show_sent(sent)
+            if pressed or ticks % 4 == 0:
+                self.draw(ticks // 4)
+            ticks += 1
 
     def __enter__(self):
         self.thread.start()
@@ -400,7 +538,7 @@ class Spinner:
     def __exit__(self, *exc):
         self.stop.set()
         self.thread.join()
-        print("\r\033[K", end="", flush=True)
+        self.clear()
 
 
 def model_step(prompt):
@@ -440,6 +578,7 @@ class Session:
                 key = "\x1b"
         else:
             import msvcrt
+            TYPED.finish_draft()
             print(f"\n  {BOLD}{question}{RESET}\n  {DIM}Enter = yes   Esc = no   A = yes to all for this task{RESET}  ", end="", flush=True)
             while True:
                 key = msvcrt.getwch()
@@ -495,6 +634,8 @@ class Session:
         self.history.append({"role": "user", "content": text})
         print()
         for number in range(1, MAX_STEPS + 1):
+            for message in TYPED.take_messages():
+                self.history.append({"role": "user", "content": f"The user added this while you were working: {message}"})
             prompt = self.fit()
             raw = model_step(prompt)
             self.history.append({"role": "assistant", "content": raw})
@@ -589,7 +730,8 @@ Commands:
   /context   how full Inkling's memory (8192 tokens) is
   /files     show the top of this folder
   /cd PATH   work in another folder (starts a fresh session)
-  /exit      quit (also /quit). Ctrl+C stops a step."""
+  /exit      quit (also /quit). Ctrl+C stops a step.
+You can type while Inkling works: Enter sends it, and Inkling sees it at its next step."""
 
 
 def undo(session):
@@ -719,6 +861,8 @@ def main():
                 session.task(text)
             except KeyboardInterrupt:
                 print(f"\n{YELLOW}Stopped.{RESET}")
+                # Unsent messages go back to the prompt instead of starting Inkling again.
+                TYPED.draft = " ".join(TYPED.take_messages() + [TYPED.draft]).strip()
             except (OSError, RuntimeError) as error:
                 if not mino.server_ready():
                     print(f"{RED}Inkling's server stopped, most likely out of memory. Close Godot, Fusion or big "
