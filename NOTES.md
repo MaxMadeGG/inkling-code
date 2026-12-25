@@ -10,6 +10,7 @@ Where the project stands and why it works this way. Start here in a new session.
 - Python does all arithmetic through a built-in calculator (see Decisions).
 - Keep the name Mino, not the model's name: the model underneath has changed before (Mistral, Llama 3.1, Qwen3, now Inkling 2 Mini).
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
+- Folder renamed from `C:/Users/lucie/mino` to `C:/Users/lucie/inkling-code` on 2026-12-25, like the repo. User PATH, the PowerShell profile and Start Menu `Mino.lnk` point there. The app is still called Mino.
 - Renamed to Mino on 2026-11-23 (Made's choice). Before that it was Ohmie (2026-11-22, from the ohm; repo MaxMadeGG/OhmieAI (later MinoAI, renamed inkling-code by the user on 2026-12-25), folder `C:/Users/lucie/ohmie`, Ctrl+Alt+O) and Moose (repo MaxMadeGG/MooseAI, folder `C:/Users/lucie/moose`). `/undo` still accepts `Moose improve:` and `Ohmie improve:` commits.
 - **No logo (2026-11-28):** Made decided Mino has no logo or mascot. The copper sprite is gone from the terminal, the app and the window icon (Windows shows the default Python icon). Don't add one back.
 - Mino doesn't mention Claude Code. That was removed on request, and a test enforces it.
