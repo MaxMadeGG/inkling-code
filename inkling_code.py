@@ -10,8 +10,10 @@ import fnmatch
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 import traceback
@@ -82,12 +84,58 @@ Top of the folder:
 {files}"""
 
 # DIM is a real grey: the Windows 10 console ignores the "faint" code (2m)
-DIM, BOLD, RED, GREEN, CYAN, YELLOW, RESET = "\033[38;5;245m", "\033[1m", "\033[31m", "\033[32m", "\033[36m", "\033[33m", "\033[0m"
+DIM, BOLD, RED, GREEN, CYAN, YELLOW, RESET = "\033[38;5;245m", "\033[1m", "\033[91m", "\033[92m", "\033[96m", "\033[93m", "\033[0m"
+BRIGHT = "\033[97m"
+BAR, ADDED, REMOVED = "\033[48;5;236m\033[97m", "\033[48;5;22m\033[97m", "\033[48;5;52m\033[97m"  # backgrounds
 
 
 class Ui:
     def info(self, text):
         print(f"{DIM}{text}{RESET}")
+
+
+# ---------- the look ----------
+# Only symbols Consolas can draw: the bullet and box lines are fine, most fancier ones show as boxes.
+
+def width():
+    return max(30, shutil.get_terminal_size().columns - 1)
+
+
+def wrap(text, indent):
+    """Text cut at words to fit the window; each line's own indentation is kept."""
+    lines = []
+    for line in text.expandtabs(4).splitlines() or [""]:
+        own = line[:len(line) - len(line.lstrip())][:20]
+        room = max(10, width() - indent - len(own))
+        lines += [own + part for part in textwrap.wrap(line.strip(), room, break_on_hyphens=False)] or [""]
+    return lines
+
+
+def say(text, colour="", bullet=""):
+    """A paragraph, with a bullet in front of the first line."""
+    for i, line in enumerate(wrap(text, 2)):
+        print(f"{bullet + '●' + RESET if bullet and i == 0 else ' '} {colour}{line}{RESET}")
+
+
+def under(text, colour=DIM):
+    """A result, tucked under the step it belongs to."""
+    for i, line in enumerate(wrap(text, 4)):
+        print(f"  {DIM}{'└' if i == 0 else ' '}{RESET} {colour}{line}{RESET}")
+
+
+def ask_task():
+    """Read what the user types, then redraw it as a bar so it's easy to find when scrolling back."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return input("> ").strip()
+    print(f"{DIM}{'─' * width()}{RESET}")
+    text = input(f"{BOLD}> {RESET}")
+    size = shutil.get_terminal_size()
+    rows = (len(text) + 2) // size.columns + 1
+    if rows < size.lines - 2:  # go back up over the line above and the typed text
+        print(f"\033[{rows + 1}A\r\033[J", end="")
+        for i, line in enumerate(wrap(text.strip(), 3) if text.strip() else []):
+            print(f"{BAR}{('> ' if i == 0 else '  ') + line:<{width()}}{RESET}")
+    return text.strip()
 
 
 # ---------- tools ----------
@@ -196,11 +244,33 @@ def tool_search(step):
     return ("\n".join(found) or "No matches.") + walk.note()
 
 
-def show_diff(path, before, after):
-    diff = difflib.unified_diff(before.splitlines(), after.splitlines(), show_path(path), show_path(path), lineterm="", n=2)
-    for line in list(diff)[2:]:
-        colour = GREEN if line.startswith("+") else RED if line.startswith("-") else CYAN if line.startswith("@") else DIM
-        print(f"  {colour}{line}{RESET}")
+def show_diff(path, before, after, title="Change"):
+    """The change with line numbers, removed lines on red and added lines on green."""
+    old, new = before.splitlines(), after.splitlines()
+    groups = list(difflib.SequenceMatcher(None, old, new, autojunk=False).get_grouped_opcodes(2))
+    changes = [op for group in groups for op in group if op[0] != "equal"]
+    added, removed = sum(op[4] - op[3] for op in changes), sum(op[2] - op[1] for op in changes)
+    print(f"  {DIM}└{RESET} {title} {YELLOW}{show_path(path)}{RESET} {GREEN}+{added}{RESET} {RED}-{removed}{RESET}")
+
+    def row(number, sign, line, colour):
+        room = width() - 11
+        line = line.expandtabs(4)
+        parts = [line[i:i + room] for i in range(0, len(line), room)] or [""]
+        for i, part in enumerate(parts):
+            print(f"    {colour}{number if i == 0 else '':>4} {sign} {part:<{room}}{RESET}")
+
+    for i, group in enumerate(groups):
+        if i:
+            print(f"    {DIM} ...{RESET}")
+        for kind, a1, a2, b1, b2 in group:
+            if kind == "equal":
+                for n in range(b1, b2):
+                    row(n + 1, " ", new[n], DIM)
+                continue
+            for n in range(a1, a2):
+                row(n + 1, "-", old[n], REMOVED)
+            for n in range(b1, b2):
+                row(n + 1, "+", new[n], ADDED)
 
 
 def find_loose(text, old):
@@ -256,8 +326,7 @@ def tool_write(step, session):
     path = resolve(step.get("path"))
     content = step.get("content") or ""
     before = read_text(path) if path.is_file() else ""
-    print(f"  {YELLOW}{'Replace' if path.exists() else 'New file'} {show_path(path)}{RESET}")
-    show_diff(path, before, content)
+    show_diff(path, before, content, "Replace" if path.exists() else "New file")
     answer = session.confirm("Write this file?")
     if answer is not True:
         return answer
@@ -271,7 +340,6 @@ def tool_run(step, session):
     command = (step.get("command") or "").strip()
     if not command:
         return "Error: no command."
-    print(f"  {YELLOW}> {command}{RESET}")
     answer = session.confirm("Run this command?")
     if answer is not True:
         return answer
@@ -283,8 +351,13 @@ def tool_run(step, session):
     output = (result.stdout + result.stderr).decode("utf-8", errors="replace").strip()
     if len(output) > MAX_RUN_OUTPUT:
         output = "(start cut off)\n" + output[-MAX_RUN_OUTPUT:]
-    for line in output.splitlines()[-12:]:
-        print(f"  {DIM}{line[:150]}{RESET}")
+    lines = output.splitlines()
+    under("Finished without errors" if result.returncode == 0 else f"Failed (exit code {result.returncode})",
+          GREEN if result.returncode == 0 else RED)
+    if len(lines) > 12:
+        print(f"    {DIM}... {len(lines) - 12} earlier lines{RESET}")
+    for line in lines[-12:]:
+        print(f"    {DIM}{line.expandtabs(4)[:width() - 4]}{RESET}")
     return f"Exit code {result.returncode}.\n{output or '(no output)'}"
 
 
@@ -315,9 +388,9 @@ class Spinner:
         frame = 0
         while not self.stop.wait(0.12):
             seconds = time.time() - self.started
-            what = f"writing, {self.tokens} tokens" if self.tokens else "reading"
-            print(f"\r  {CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}Thinking... {seconds:.0f} s ({what}){RESET}   ",
-                  end="", flush=True)
+            what = f"Writing... {self.tokens} tokens," if self.tokens else "Reading..."
+            line = f"{what} {seconds:.0f} s (Ctrl+C to stop)"
+            print(f"\r{CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}{line[:width() - 3]}{RESET}\033[K", end="", flush=True)
             frame += 1
 
     def __enter__(self):
@@ -327,7 +400,7 @@ class Spinner:
     def __exit__(self, *exc):
         self.stop.set()
         self.thread.join()
-        print("\r" + " " * 70 + "\r", end="", flush=True)
+        print("\r\033[K", end="", flush=True)
 
 
 def model_step(prompt):
@@ -367,7 +440,7 @@ class Session:
                 key = "\x1b"
         else:
             import msvcrt
-            print(f"  {BOLD}{question}{RESET} {DIM}Enter = yes, Esc = no, A = yes to all for this task{RESET} ", end="", flush=True)
+            print(f"\n  {BOLD}{question}{RESET}\n  {DIM}Enter = yes   Esc = no   A = yes to all for this task{RESET}  ", end="", flush=True)
             while True:
                 key = msvcrt.getwch()
                 if key in ("\x00", "\xe0"):  # arrows and F-keys come as two codes
@@ -418,8 +491,10 @@ class Session:
 
     def task(self, text):
         self.trust = False
+        started = time.time()
         self.history.append({"role": "user", "content": text})
-        for _ in range(MAX_STEPS):
+        print()
+        for number in range(1, MAX_STEPS + 1):
             prompt = self.fit()
             raw = model_step(prompt)
             self.history.append({"role": "assistant", "content": raw})
@@ -430,39 +505,63 @@ class Session:
                 step = json.loads(raw)
             except json.JSONDecodeError:
                 self.history.append({"role": "user", "content": "Result of reply: Error: your JSON was cut off. Make smaller edits or shorter content."})
-                print(f"  {RED}Inkling's reply was cut off, asking it to retry smaller.{RESET}")
+                say("Inkling's reply was cut off, asking it to retry smaller.", RED, RED)
+                print()
                 continue
             if step.get("thought"):
-                print(f"  {DIM}{step['thought']}{RESET}")
+                say(step["thought"], DIM)
             tool = step.get("tool")
             if tool == "done":
-                print(f"\n{step.get('text') or '(done)'}\n")
+                print()
+                say(step.get("text") or "(done)", bullet=BRIGHT)
+                seconds = round(time.time() - started)
+                spent = f"{seconds // 60} min {seconds % 60} s" if seconds >= 60 else f"{seconds} s"
+                print(f"\n  {DIM}Finished in {spent}, {number} step{'s' if number > 1 else ''}{RESET}\n")
                 return
-            print(f"{CYAN}* {tool}{RESET} {describe(step)}")
+            say(describe(step), bullet=CYAN)
             try:
                 result = run_tool(tool, step, self)
             except (OSError, ValueError) as error:
                 result = f"Error: {error}"
-            if tool in ("list", "read", "search"):
-                lines = result.splitlines()
-                print(f"  {DIM}{len(lines)} lines{RESET}" if not result.startswith("Error") else f"  {RED}{result}{RESET}")
-            elif result.startswith("Error") or result.startswith("The user said no"):
-                print(f"  {RED}{result}{RESET}")
+            if result.startswith("Error"):
+                problem = result.removeprefix("Error: ")
+                under(problem[:1].upper() + problem[1:], RED)
+            elif result.startswith("The user said no"):
+                under("Skipped, you said no", YELLOW)
+            elif tool != "run":  # run shows its own output
+                under(summary(tool, result))
+            print()
             self.history.append({"role": "user", "content": f"Result of {tool}: {result}"})
-        print(f"{YELLOW}Stopped after {MAX_STEPS} steps. Type 'go on' to let it continue.{RESET}")
+        print(f"{YELLOW}Stopped after {MAX_STEPS} steps. Type 'go on' to let it continue.{RESET}\n")
 
 
 def describe(step):
-    tool = step.get("tool")
+    """What a step does, in plain words."""
+    tool, path = step.get("tool"), step.get("path") or ""
+    place = "this folder" if path in ("", ".", "./") else path
     if tool == "list":
-        return f"{step.get('path') or '.'} {step.get('pattern') or ''}"
+        return f"{BOLD}List files{RESET} in {place}" + (f" named {step['pattern']}" if step.get("pattern") else "")
     if tool == "read":
-        return f"{step.get('path')} from line {step.get('start') or 1}"
+        start = step.get("start") or 1
+        return f"{BOLD}Read{RESET} {path}" + (f" from line {start}" if start > 1 else "")
     if tool == "search":
-        return f"/{step.get('pattern')}/ in {step.get('path') or '.'}"
-    if tool in ("edit", "write"):
-        return step.get("path") or ""
-    return ""
+        return f"{BOLD}Search{RESET} for \"{step.get('pattern')}\" in {place}"
+    if tool == "run":
+        return f"{BOLD}Run{RESET} {step.get('command') or ''}"
+    return f"{BOLD}{'Edit' if tool == 'edit' else 'Write'}{RESET} {path}"
+
+
+def summary(tool, result):
+    """One short line for the screen; Inkling gets the whole result."""
+    lines = result.splitlines()
+    if tool == "read":
+        return lines[-1].strip("()").split(";")[0].removeprefix("end of file, ").capitalize()
+    if tool in ("list", "search"):
+        found = [line for line in lines if not line.startswith(("(", "... ", "No "))]
+        noun = "file" if tool == "list" else "match"
+        plural = "" if len(found) == 1 else "s" if tool == "list" else "es"
+        return f"{len(found)} {noun}{plural} found" + (", stopped early" if len(found) < len(lines) and found else "")
+    return "Saved (/undo puts it back)"
 
 
 def run_tool(tool, step, session):
@@ -606,7 +705,7 @@ def main():
         session = Session()
         while True:
             try:
-                text = input(f"{BOLD}> {RESET}").strip()
+                text = ask_task()
             except EOFError:
                 break
             if not text:
