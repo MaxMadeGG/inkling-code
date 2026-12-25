@@ -88,6 +88,7 @@ Top of the folder:
 # DIM is a real grey: the Windows 10 console ignores the "faint" code (2m)
 DIM, BOLD, RED, GREEN, CYAN, YELLOW, RESET = "\033[38;5;245m", "\033[1m", "\033[91m", "\033[92m", "\033[96m", "\033[93m", "\033[0m"
 BRIGHT = "\033[97m"
+BOX = "\033[48;5;239m"  # the box you type in, lighter than the bar of a sent message
 BAR, ADDED, REMOVED = "\033[48;5;236m\033[97m", "\033[48;5;22m\033[97m", "\033[48;5;52m\033[97m"  # backgrounds
 
 
@@ -129,6 +130,17 @@ def bar(text):
     """What the user typed, as a grey bar so it's easy to find when scrolling back."""
     for i, line in enumerate(wrap(text, 3)):
         print(f"{BAR}{('> ' if i == 0 else '  ') + line:<{width()}}{RESET}")
+
+
+def type_box(text="", hint=""):
+    """The box to type in: three rows, a cyan edge on top. Leaves the cursor after the text, in the middle row,
+    with the box's colours still on (input() needs that), so print RESET afterwards."""
+    room = width() - 3
+    text = text[-room:]
+    shown = f"{BRIGHT}{BOLD}{text:<{room + 1}}" if text or not hint else f"\033[38;5;250m{hint[:room]:<{room + 1}}"
+    return (f"\r{BOX}{CYAN}{'─' * width()}{RESET}\n"
+            f"{BOX}{CYAN}{BOLD}> {RESET}{BOX}{shown}{RESET}\n"
+            f"{BOX}{' ' * width()}\033[1A\r\033[{2 + len(text)}C{BRIGHT}{BOLD}")
 
 
 def on_screen():
@@ -191,12 +203,6 @@ class Typed:
         self.queue += sent
         return bool(keys), sent
 
-    def line(self, hint):
-        """The typing line, with the cursor left at its end."""
-        if not self.draft:
-            return f"\r{BOLD}>{RESET} {DIM}{hint[:width() - 3]}{RESET}\033[K\r\033[2C"
-        return f"\r{BOLD}>{RESET} {self.draft[-(width() - 3):]}\033[K"
-
     def show_sent(self, sent):
         for text in sent:
             bar(text)
@@ -215,12 +221,13 @@ class Typed:
         if not self.draft:
             return
         print(f"\n  {YELLOW}Inkling has a question. First finish your message: Enter sends it, Esc clears it.{RESET}")
-        sent = []
+        sent, up = [], ""
         while self.draft and not sent:
-            print(self.line(""), end="", flush=True)
+            print(f"\033[?25l{up}{type_box(self.draft)}{RESET}\033[?25h", end="", flush=True)
+            up = "\033[1A"
             time.sleep(0.03)
             sent = self.poll()[1]
-        print("\r\033[K", end="")
+        print("\033[1A\r\033[J", end="")
         self.show_sent(sent)
 
     def give_back(self):
@@ -241,10 +248,13 @@ def ask_task():
         text = TYPED.queue.pop(0)
         bar(text)
         return text
-    print(f"{DIM}{'─' * width()}{RESET}")
+    print(type_box(), end="", flush=True)
     if TYPED.draft:
         TYPED.give_back()
-    text = input(f"{BOLD}> {RESET}")
+    try:
+        text = input()
+    finally:
+        print(RESET, end="", flush=True)
     size = shutil.get_terminal_size()
     rows = (len(text) + 2) // size.columns + 1
     if rows < size.lines - 2:  # go back up over the line above and the typed text
@@ -507,7 +517,7 @@ class Spinner:
 
     def clear(self):
         if self.drawn:
-            print("\033[1A\r\033[J" if self.typing else "\r\033[K", end="", flush=True)
+            print("\033[2A\r\033[J" if self.typing else "\r\033[K", end="", flush=True)
         self.drawn = False
 
     def draw(self, frame):
@@ -515,8 +525,9 @@ class Spinner:
         line = f"{what} {time.time() - self.started:.0f} s (Ctrl+C to stop)"
         line = f"\r{CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}{line[:width() - 3]}{RESET}\033[K"
         if self.typing:
-            up = "\033[1A" if self.drawn else ""
-            line = f"\033[?25l{up}{line}\n{TYPED.line('You can type here while Inkling works')}\033[?25h"
+            up = "\033[2A" if self.drawn else ""
+            box = type_box(TYPED.draft, "You can type here while Inkling works")
+            line = f"\033[?25l{up}{line}\n{box}{RESET}\033[?25h"
         print(line, end="", flush=True)
         self.drawn = True
 
