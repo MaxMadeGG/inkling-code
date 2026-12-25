@@ -81,7 +81,8 @@ Rules:
 Top of the folder:
 {files}"""
 
-DIM, BOLD, RED, GREEN, CYAN, YELLOW, RESET = "\033[2m", "\033[1m", "\033[31m", "\033[32m", "\033[36m", "\033[33m", "\033[0m"
+# DIM is a real grey: the Windows 10 console ignores the "faint" code (2m)
+DIM, BOLD, RED, GREEN, CYAN, YELLOW, RESET = "\033[38;5;245m", "\033[1m", "\033[31m", "\033[32m", "\033[36m", "\033[33m", "\033[0m"
 
 
 class Ui:
