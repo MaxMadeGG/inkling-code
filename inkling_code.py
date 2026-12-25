@@ -88,7 +88,6 @@ Top of the folder:
 # DIM is a real grey: the Windows 10 console ignores the "faint" code (2m)
 DIM, BOLD, RED, GREEN, CYAN, YELLOW, RESET = "\033[38;5;245m", "\033[1m", "\033[91m", "\033[92m", "\033[96m", "\033[93m", "\033[0m"
 BRIGHT = "\033[97m"
-BOX = "\033[48;5;239m"  # the box you type in, lighter than the bar of a sent message
 BAR, ADDED, REMOVED = "\033[48;5;236m\033[97m", "\033[48;5;22m\033[97m", "\033[48;5;52m\033[97m"  # backgrounds
 
 
@@ -132,15 +131,19 @@ def bar(text):
         print(f"{BAR}{('> ' if i == 0 else '  ') + line:<{width()}}{RESET}")
 
 
-def type_box(text="", hint=""):
-    """The box to type in: three rows, a cyan edge on top. Leaves the cursor after the text, in the middle row,
-    with the box's colours still on (input() needs that), so print RESET afterwards."""
+def type_box(text, pos, footer):
+    """The place to type: a thin line above and below, and a footer under it. Long text wraps inside the lines.
+    Returns what to print, and how many rows the cursor (left at pos in the text) is below the top line."""
     room = width() - 3
-    text = text[-room:]
-    shown = f"{BRIGHT}{BOLD}{text:<{room + 1}}" if text or not hint else f"\033[38;5;250m{hint[:room]:<{room + 1}}"
-    return (f"\r{BOX}{CYAN}{'─' * width()}{RESET}\n"
-            f"{BOX}{CYAN}{BOLD}> {RESET}{BOX}{shown}{RESET}\n"
-            f"{BOX}{' ' * width()}\033[1A\r\033[{2 + len(text)}C{BRIGHT}{BOLD}")
+    rows = [text[i:i + room] for i in range(0, len(text) + 1, room)]
+    row, column = divmod(pos, room)
+    first = max(0, row - 7)  # at most 8 rows show
+    rows = rows[first:first + 8]
+    row -= first
+    line = f"{DIM}{'─' * width()}{RESET}"
+    body = "\n".join(f"{BRIGHT}{'> ' if first + i == 0 else '  '}{part}{RESET}\033[K" for i, part in enumerate(rows))
+    return (f"\r{line}\033[K\n{body}\n{line}\033[K\n  {footer}{RESET}\033[J"
+            f"\033[{len(rows) - row + 1}A\r\033[{2 + column}C"), row + 1
 
 
 def on_screen():
@@ -154,54 +157,98 @@ class KeyRecord(ctypes.Structure):
                 ("state", ctypes.c_uint)]
 
 
-def console_keys(put=None):
-    """The characters waiting in the console, without blocking; or puts characters there.
+def console_keys():
+    """The keys waiting in the console as (character, key code), without blocking.
     Not msvcrt.getwch: that ignores repeat counts, so fast double letters and held keys got lost."""
     kernel = ctypes.WinDLL("kernel32")
     kernel.GetStdHandle.restype = ctypes.c_void_p
     handle, count = ctypes.c_void_p(kernel.GetStdHandle(-10)), ctypes.c_uint()
-    if put is not None:
-        units = put.encode("utf-16-le", "surrogatepass")
-        codes = [int.from_bytes(units[i:i + 2], "little") for i in range(0, len(units), 2)]
-        records = (KeyRecord * len(codes))(*[KeyRecord(1, 1, 1, 0, 0, code, 0) for code in codes])
-        kernel.WriteConsoleInputW(handle, records, len(codes), ctypes.byref(count))
-        return ""
     kernel.GetNumberOfConsoleInputEvents(handle, ctypes.byref(count))
     if not count.value:
-        return ""
+        return []
     records = (KeyRecord * count.value)()
     kernel.ReadConsoleInputW(handle, records, count.value, ctypes.byref(count))
-    return "".join(chr(r.char) * max(1, r.repeat) for r in records[:count.value]
-                   if r.type == 1 and r.char and (r.down or r.key == 0x12))  # 0x12: Alt+number codes come on release
+    return [(chr(r.char) if r.char else "", r.key) for r in records[:count.value] for _ in range(max(1, r.repeat))
+            if r.type == 1 and (r.down or r.key == 0x12 and r.char)]  # 0x12: Alt+number codes come on release
+
+
+LEFT, UP, RIGHT, DOWN, HOME, END, DELETE = 0x25, 0x26, 0x27, 0x28, 0x24, 0x23, 0x2E
 
 
 class Typed:
-    """What the user types while Inkling works. Enter puts it in the queue; the rest stays in draft."""
+    """The line the user types on, also while Inkling works. Enter puts it in the queue."""
 
     def __init__(self):
-        self.draft, self.queue = "", []
+        self.draft, self.pos, self.queue = "", 0, []
+        self.old, self.back = [], 0  # earlier messages for the up arrow, and how far back it is
+        self.rows = 0  # how far the cursor is below the top of the drawn box; 0 = not drawn
+
+    def set(self, text):
+        self.draft, self.pos = text, len(text)
+
+    def insert(self, text):
+        self.draft = self.draft[:self.pos] + text + self.draft[self.pos:]
+        self.pos += len(text)
+
+    def erase(self, start, end):
+        self.draft, self.pos = self.draft[:start] + self.draft[end:], start
+
+    def history(self, step):
+        back = min(len(self.old), max(0, self.back + step))
+        if back != self.back:
+            self.back = back
+            self.set(self.old[-back] if back else "")
 
     def poll(self):
         """Take the waiting keys without blocking. Returns (any key pressed, messages finished with Enter)."""
         keys, sent = console_keys(), []
-        for key in keys:
-            if key == "\x03":
+        for char, key in keys:
+            if char == "\x03":
                 _thread.interrupt_main()
-            elif key == "\r":
+            elif char == "\r":
                 text = self.draft.encode("utf-16", "surrogatepass").decode("utf-16", "replace").strip()
-                self.draft = ""
+                self.set("")
+                self.back = 0
                 if text:
                     sent.append(text)
-            elif key == "\x1b":
-                self.draft = ""
-            elif key == "\x08":
-                self.draft = self.draft[:-1]
-            elif key == "\x7f":  # Ctrl+Backspace: the last word
-                self.draft = self.draft.rstrip().rpartition(" ")[0]
-            elif key == "\t" or key >= " ":
-                self.draft += " " if key == "\t" else key
+                    self.old.append(text)
+            elif char == "\x1b":
+                self.set("")
+            elif char == "\x08":
+                self.erase(max(0, self.pos - 1), self.pos)
+            elif char == "\x7f":  # Ctrl+Backspace: the last word
+                before = self.draft[:self.pos].rstrip()
+                self.erase(before.rfind(" ") + 1, self.pos)
+            elif char == "\t" or char >= " ":
+                self.insert(" " if char == "\t" else char)
+            elif key == LEFT:
+                self.pos = max(0, self.pos - 1)
+            elif key == RIGHT:
+                self.pos = min(len(self.draft), self.pos + 1)
+            elif key == HOME:
+                self.pos = 0
+            elif key == END:
+                self.pos = len(self.draft)
+            elif key == DELETE:
+                self.erase(self.pos, self.pos + 1)
+            elif key in (UP, DOWN):
+                self.history(1 if key == UP else -1)
         self.queue += sent
         return bool(keys), sent
+
+    def draw(self, footer, above=None):
+        """Draw the box over the last one, with an optional line above it."""
+        extra = 0 if above is None else 1
+        up = f"\033[{self.rows}A" if self.rows else ""
+        box, rows = type_box(self.draft, self.pos, footer)
+        head = f"\r{above}\033[K\n" if extra else ""
+        print(f"\033[?25l{up}{head}{box}\033[?25h", end="", flush=True)
+        self.rows = rows + extra
+
+    def clear(self):
+        if self.rows:
+            print(f"\033[{self.rows}A\r\033[J", end="", flush=True)
+        self.rows = 0
 
     def show_sent(self, sent):
         for text in sent:
@@ -221,47 +268,42 @@ class Typed:
         if not self.draft:
             return
         print(f"\n  {YELLOW}Inkling has a question. First finish your message: Enter sends it, Esc clears it.{RESET}")
-        sent, up = [], ""
+        sent = []
+        self.draw(SEND_KEYS)
         while self.draft and not sent:
-            print(f"\033[?25l{up}{type_box(self.draft)}{RESET}\033[?25h", end="", flush=True)
-            up = "\033[1A"
-            time.sleep(0.03)
-            sent = self.poll()[1]
-        print("\033[1A\r\033[J", end="")
+            time.sleep(0.02)
+            pressed, sent = self.poll()
+            if pressed:
+                self.draw(SEND_KEYS)
+        self.clear()
         self.show_sent(sent)
-
-    def give_back(self):
-        """Put the draft in the console's own key buffer, so input() starts with it and it can be edited."""
-        console_keys(put=self.draft)
-        self.draft = ""
 
 
 TYPED = Typed()
+SEND_KEYS = f"{DIM}Enter sends it to Inkling, Esc clears it"
 
 
-def ask_task():
+def ask_task(always=False):
     """The next thing to do: what was queued while Inkling worked, or else what the user types now."""
     if not on_screen():
         return input("> ").strip()
-    TYPED.poll()
-    if TYPED.queue:
-        text = TYPED.queue.pop(0)
-        bar(text)
-        return text
-    print(type_box(), end="", flush=True)
-    if TYPED.draft:
-        TYPED.give_back()
+    footer = (f"{YELLOW}yes to everything on{RESET} {DIM}(/yes to turn off)" if always
+              else f"{DIM}asks before edits and commands (/yes to change, /help for more)")
+    drawn_at = None
     try:
-        text = input()
+        while True:
+            pressed, _ = TYPED.poll()
+            if TYPED.queue:
+                break
+            if pressed or drawn_at != width():
+                TYPED.draw(footer)
+                drawn_at = width()
+            time.sleep(0.02)
     finally:
-        print(RESET, end="", flush=True)
-    size = shutil.get_terminal_size()
-    rows = (len(text) + 2) // size.columns + 1
-    if rows < size.lines - 2:  # go back up over the line above and the typed text
-        print(f"\033[{rows + 1}A\r\033[J", end="")
-        if text.strip():
-            bar(text.strip())
-    return text.strip()
+        TYPED.clear()
+    text = TYPED.queue.pop(0)
+    bar(text)
+    return text
 
 
 # ---------- tools ----------
@@ -513,23 +555,21 @@ class Spinner:
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self.spin, daemon=True)
         self.typing = on_screen()
-        self.drawn = False
 
     def clear(self):
-        if self.drawn:
-            print("\033[2A\r\033[J" if self.typing else "\r\033[K", end="", flush=True)
-        self.drawn = False
+        if self.typing:
+            TYPED.clear()
+        else:
+            print("\r\033[K", end="", flush=True)
 
     def draw(self, frame):
         what = f"Writing... {self.tokens} tokens," if self.tokens else self.label
         line = f"{what} {time.time() - self.started:.0f} s (Ctrl+C to stop)"
-        line = f"\r{CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}{line[:width() - 3]}{RESET}\033[K"
+        line = f"{CYAN}{self.FRAMES[frame % 4]}{RESET} {DIM}{line[:width() - 3]}{RESET}"
         if self.typing:
-            up = "\033[2A" if self.drawn else ""
-            box = type_box(TYPED.draft, "You can type here while Inkling works")
-            line = f"\033[?25l{up}{line}\n{box}{RESET}\033[?25h"
-        print(line, end="", flush=True)
-        self.drawn = True
+            TYPED.draw(SEND_KEYS if TYPED.draft else f"{DIM}You can type while Inkling works", above=line)
+        else:
+            print(f"\r{line}\033[K", end="", flush=True)
 
     def spin(self):
         ticks = 0
@@ -858,7 +898,7 @@ def main():
         session = Session()
         while True:
             try:
-                text = ask_task()
+                text = ask_task(session.always)
             except EOFError:
                 break
             if not text:
@@ -873,7 +913,7 @@ def main():
             except KeyboardInterrupt:
                 print(f"\n{YELLOW}Stopped.{RESET}")
                 # Unsent messages go back to the prompt instead of starting Inkling again.
-                TYPED.draft = " ".join(TYPED.take_messages() + [TYPED.draft]).strip()
+                TYPED.set(" ".join(TYPED.take_messages() + [TYPED.draft]).strip())
             except (OSError, RuntimeError) as error:
                 if not mino.server_ready():
                     print(f"{RED}Inkling's server stopped, most likely out of memory. Close Godot, Fusion or big "
