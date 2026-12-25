@@ -21,7 +21,7 @@ import time
 import traceback
 from pathlib import Path
 
-import mino
+import inkling_chat
 from inkling_logo import FRAMES as LOGO
 
 CONTEXT = 8192
@@ -533,13 +533,13 @@ def tool_run(step, session):
 # ---------- the model ----------
 
 def build_prompt(messages):
-    body = {"messages": messages, **mino.NORMAL_REQUEST}
-    with mino.post_json("/apply-template", body, timeout=60) as response:
-        return json.load(response)["prompt"] + mino.ANSWER_MARKER
+    body = {"messages": messages, **inkling_chat.NORMAL_REQUEST}
+    with inkling_chat.post_json("/apply-template", body, timeout=60) as response:
+        return json.load(response)["prompt"] + inkling_chat.ANSWER_MARKER
 
 
 def count_tokens(prompt):
-    with mino.post_json("/tokenize", {"content": prompt}, timeout=60) as response:
+    with inkling_chat.post_json("/tokenize", {"content": prompt}, timeout=60) as response:
         return len(json.load(response)["tokens"])
 
 
@@ -596,7 +596,7 @@ def model_step(prompt):
     """Stream one JSON step, showing a token counter. Ctrl+C stops it."""
     body = {"prompt": prompt, "n_predict": MAX_REPLY, "json_schema": SCHEMA, "stream": True}
     text = ""
-    with Spinner() as spinner, mino.post_json("/completion", body, timeout=1800) as response:
+    with Spinner() as spinner, inkling_chat.post_json("/completion", body, timeout=1800) as response:
         for raw in response:
             line = raw.decode("utf-8", errors="replace").strip()
             if not line.startswith("data:"):
@@ -847,7 +847,7 @@ def banner_lines(frame, status):
 
 def start_with_logo():
     """Start Inkling's server while the logo plays; it stops on the first frame once Inkling is ready.
-    Returns the server process if this started it (as mino.start_server does)."""
+    Returns the server process if this started it (as inkling_chat.start_server does)."""
     status = {"text": f"{DIM}Starting Inkling, uses about 15 GB of memory, so close any big apps.{RESET}"}
     result = {}
 
@@ -857,11 +857,11 @@ def start_with_logo():
 
     def start():
         try:
-            result["process"] = mino.start_server(Quiet())
+            result["process"] = inkling_chat.start_server(Quiet())
         except BaseException as error:
             result["error"] = error
 
-    if mino.server_ready() or not sys.stdout.isatty():
+    if inkling_chat.server_ready() or not sys.stdout.isatty():
         print("\n".join(banner_lines(LOGO[0], f"{GREEN}Ready.{RESET}")) + "\n")
         return start_and_return(result, start)
     thread = threading.Thread(target=start, daemon=True)
@@ -915,7 +915,7 @@ def main():
                 # Unsent messages go back to the prompt instead of starting Inkling again.
                 TYPED.set(" ".join(TYPED.take_messages() + [TYPED.draft]).strip())
             except (OSError, RuntimeError) as error:
-                if not mino.server_ready():
+                if not inkling_chat.server_ready():
                     print(f"{RED}Inkling's server stopped, most likely out of memory. Close Godot, Fusion or big "
                           f"browser tabs, then restart inkling-code.{RESET}")
                     break
@@ -925,7 +925,7 @@ def main():
     except (OSError, RuntimeError) as error:
         print(f"{RED}{error}{RESET}")
     finally:
-        mino.stop_server(process)
+        inkling_chat.stop_server(process)
 
 
 SHELLS = {"cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "sh.exe"}

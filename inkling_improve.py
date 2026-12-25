@@ -39,14 +39,14 @@ CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 TEST_TIMEOUT = 120
 MAX_REFERENCE_CHARS = 4000
 EDITABLE = {
-    "mino.py": {"handle_command", "command_help", "format_memories", "answer", "repl", "Memory.search", "Memory.recent"},
-    "mino_ui.py": None,  # Every function: it only draws the terminal.
+    "inkling_chat.py": {"handle_command", "command_help", "format_memories", "answer", "repl", "Memory.search", "Memory.recent"},
+    "inkling_chat_ui.py": None,  # Every function: it only draws the terminal.
 }
 MAX_CODE_CONTEXT = 10000
 FORBIDDEN_NAMES = {
     "eval", "exec", "compile", "__import__", "open", "getattr", "setattr", "delattr", "globals", "locals", "vars",
     "breakpoint", "os", "subprocess", "socket", "shutil", "ctypes", "sqlite3", "urllib", "Path",
-    "mino_improve", "tavily_key", "TAVILY_KEY_FILE", "http_fetch", "http_get", "DATA_DIR", "PERSONA_FILE",
+    "inkling_improve", "tavily_key", "TAVILY_KEY_FILE", "http_fetch", "http_get", "DATA_DIR", "PERSONA_FILE",
 }
 CODE_BLOCK = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.DOTALL)
 MAX_CODE_FUNCTIONS = 3
@@ -125,7 +125,7 @@ def run_tests(copy):
         env["MINO_DATA"] = data
         commands = (
             ([sys.executable, "-m", "unittest", "discover", "-s", "tests"], None),
-            ([sys.executable, "mino.py"], "/quit\n"),
+            ([sys.executable, "inkling_chat.py"], "/quit\n"),
         )
         for command, stdin in commands:
             done = subprocess.run(
@@ -326,19 +326,19 @@ def code_context(root, request):
 
 
 def locate(root, short_name):
-    """Which file and function a returned def belongs to. New functions go in mino.py."""
+    """Which file and function a returned def belongs to. New functions go in inkling_chat.py."""
     matches = []
     for file in EDITABLE:
         source = (Path(root) / file).read_text(encoding="utf-8")
         for name in functions_in(ast.parse(source)):
             if name.split(".")[-1] == short_name:
                 matches.append((not is_editable(file, name), file, name))
-    return min(matches)[1:] if matches else ("mino.py", short_name)
+    return min(matches)[1:] if matches else ("inkling_chat.py", short_name)
 
 
 def imports_nothing_new(node, root):
-    """The model often repeats imports. That's harmless if mino.py already has those names."""
-    tree = ast.parse((Path(root) / "mino.py").read_text(encoding="utf-8"))
+    """The model often repeats imports. That's harmless if inkling_chat.py already has those names."""
+    tree = ast.parse((Path(root) / "inkling_chat.py").read_text(encoding="utf-8"))
     available = {
         (alias.asname or alias.name)
         for statement in tree.body

@@ -69,7 +69,7 @@ You can type while Inkling works. Enter sends the message, and Inkling sees it a
 | `inkling_code.py` | Inkling Code: the steps, the tools and the terminal look |
 | `inkling_logo.py` | The animated logo |
 | `inkling-code.bat`, `inkling.bat` | Start it from any folder |
-| `mino.py` | Starts and talks to the model. Also an older terminal chat, started with `mino.bat` |
-| `mino_ui.py`, `mino_improve.py`, `persona.json`, `setup.bat` | Parts of that older chat |
+| `inkling_chat.py` | Starts and talks to the model. Also an older terminal chat (it calls itself Mino), started with `inkling-chat.bat` |
+| `inkling_chat_ui.py`, `inkling_improve.py`, `persona.json`, `setup.bat` | Parts of that older chat |
 
-To use another model, change `MODEL_FILE` and `SERVER_ARGS` at the top of `mino.py`.
+To use another model, change `MODEL_FILE` and `SERVER_ARGS` at the top of `inkling_chat.py`.

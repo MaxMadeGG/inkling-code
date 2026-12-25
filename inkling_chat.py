@@ -32,8 +32,8 @@ from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 
-import mino_improve
-import mino_ui
+import inkling_improve
+import inkling_chat_ui
 
 try:
     import pypdf
@@ -861,11 +861,11 @@ def protected_command(command, argument, ui):
         if len(request.split()) < MIN_IMPROVE_WORDS:
             ui.info(IMPROVE_EXAMPLES)
         elif wants_code:
-            mino_improve.improve_code(request, ui, model_chat, research=research)
+            inkling_improve.improve_code(request, ui, model_chat, research=research)
         else:
-            mino_improve.improve(request, ui, model_json, research=research)
+            inkling_improve.improve(request, ui, model_json, research=research)
     elif command == "/undo":
-        mino_improve.undo(ui)
+        inkling_improve.undo(ui)
     elif command == "/key" and argument:
         TAVILY_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
         TAVILY_KEY_FILE.write_text(argument, encoding="utf-8")
@@ -967,7 +967,7 @@ def main():
     parser.add_argument("question", nargs="*", help="ask one question and exit")
     options = parser.parse_args()
     memory = Memory(DATA_DIR / "memory.db")
-    ui = mino_ui.ChatUI() if mino_ui.supports_ui() else mino_ui.PlainUI()
+    ui = inkling_chat_ui.ChatUI() if inkling_chat_ui.supports_ui() else inkling_chat_ui.PlainUI()
     try:
         server = start_server(ui)
     except (OSError, RuntimeError) as error:

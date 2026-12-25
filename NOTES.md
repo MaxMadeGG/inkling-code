@@ -4,13 +4,14 @@ Where the project stands and why it works this way. Start here in a new session.
 
 ## Current state
 
-- **Runs on Inkling 2 Mini (since 2026-11-22)** through Unsloth's llama.cpp build (b12776-mix Vulkan since 2026-11-28, was b12588-mix), not Ollama: Ollama can't load Inkling, and it was uninstalled on 2026-11-28. `start_server` in `mino.py` starts `llama-server` minimized from `%USERPROFILE%\inkling-test` (`MINO_LLAMA_HOME`), waits for `/health`, and `stop_server` closes it on exit to free about 15 GB; an already-running server is used and left alone. Requests use the OpenAI-style `/v1/chat/completions` (`model_request`, `model_chat` streaming, `model_json` with `response_format` json_schema). The desktop pet was removed the same day as not useful; Qwen3 8B was deleted.
+- **Runs on Inkling 2 Mini (since 2026-11-22)** through Unsloth's llama.cpp build (b12776-mix Vulkan since 2026-11-28, was b12588-mix), not Ollama: Ollama can't load Inkling, and it was uninstalled on 2026-11-28. `start_server` in `inkling_chat.py` starts `llama-server` minimized from `%USERPROFILE%\inkling-test` (`MINO_LLAMA_HOME`), waits for `/health`, and `stop_server` closes it on exit to free about 15 GB; an already-running server is used and left alone. Requests use the OpenAI-style `/v1/chat/completions` (`model_request`, `model_chat` streaming, `model_json` with `response_format` json_schema). The desktop pet was removed the same day as not useful; Qwen3 8B was deleted.
 
 - Inkling can't fully stop thinking: `reasoning_effort: none` (template kwarg) only keeps it short, so answers take about 30 s to 3 min at about 6-7 tokens/s on the 780M. `/think` sets it to `high`. `-c 16384` crashed with Vulkan out of memory, so the context is 8192. Typing `Mino` in a terminal opens the terminal version.
 - Python does all arithmetic through a built-in calculator (see Decisions).
 - Keep the name Mino, not the model's name: the model underneath has changed before (Mistral, Llama 3.1, Qwen3, now Inkling 2 Mini).
 - Created by Made (written just like that, not MADE). YouTube: @Made-itsMade, hardware and electronics projects.
-- Folder renamed from `C:/Users/lucie/mino` to `C:/Users/lucie/inkling-code` on 2026-12-25, like the repo. User PATH, the PowerShell profile point there. The chat assistant in `mino.py` is still called Mino.
+- Files renamed 2026-12-25: mino.py -> inkling_chat.py, mino_ui.py -> inkling_chat_ui.py, mino_improve.py -> inkling_improve.py, mino.bat -> inkling-chat.bat, test_mino.py -> test_inkling_chat.py. The old chat now opens with `inkling-chat`; it still calls itself Mino, and the MINO_* environment variables kept their names. Mentions of the new names in older notes were updated too.
+- Folder renamed from `C:/Users/lucie/mino` to `C:/Users/lucie/inkling-code` on 2026-12-25, like the repo. User PATH, the PowerShell profile point there. The chat assistant in `inkling_chat.py` is still called Mino.
 - Renamed to Mino on 2026-11-23 (Made's choice). Before that it was Ohmie (2026-11-22, from the ohm; repo MaxMadeGG/OhmieAI (later MinoAI, renamed inkling-code by the user on 2026-12-25), folder `C:/Users/lucie/ohmie`, Ctrl+Alt+O) and Moose (repo MaxMadeGG/MooseAI, folder `C:/Users/lucie/moose`). `/undo` still accepts `Moose improve:` and `Ohmie improve:` commits.
 - **No logo (2026-11-28):** Made decided Mino has no logo or mascot. The copper sprite is gone from the terminal, the app and the window icon (Windows shows the default Python icon). Don't add one back.
 - Mino doesn't mention Claude Code. That was removed on request, and a test enforces it.
@@ -24,17 +25,17 @@ Where the project stands and why it works this way. Start here in a new session.
 
 - REMOVED 2026-12-25: the user only wants the terminal tools now. `mino_app.py`, `app/`, `tests/test_app.py` and the Start Menu shortcut (Ctrl+Alt+M) are gone, last in commit 38dfdb9. Its chats are still in `data/memory.db`. The rest of this section is history.
 - `mino_app.py` + `app/index.html`: a pywebview window (WebView2, no browser UI), dark, Ollama-like. Made asked for "like an app, no browser". pywebview 6.2.1 + pythonnet 3.2.1 work on Python 3.14.
-- Answers go through the same `mino.ask`, so memory, search, calculator and learning behave as in the terminal. Slash commands are terminal-only.
+- Answers go through the same `inkling_chat.ask`, so memory, search, calculator and learning behave as in the terminal. Slash commands are terminal-only.
 - Chats live in `app_chats` / `app_messages` in `memory.db` (the terminal's single `chat` table is separate). Titles come from the first question. `for_model` drops questions that never got an answer so the roles keep alternating.
 - PDF per chat: stored in `data/pdfs/<chat>.pdf`; each question runs `read_pdf` on it and passes the pages to `ask(document=...)`. Not learned from.
-- Stop: `mino.cancel_requests()` blocks new Inkling requests and shuts down the sockets of running ones (closing alone doesn't wake a blocked read on Windows); llama-server drops the work when the connection goes. `allow_requests()` before each answer. Partial answers are saved.
+- Stop: `inkling_chat.cancel_requests()` blocks new Inkling requests and shuts down the sockets of running ones (closing alone doesn't wake a blocked read on Windows); llama-server drops the work when the connection goes. `allow_requests()` before each answer. Partial answers are saved.
 - The app starts Inkling on open (status dot in the sidebar, Retry on failure) and stops it on close, unless it was already running. One window only (named mutex; a second launch brings the first to the front).
 - Errors go to `data/app.log` (pythonw has no console).
 - Tested with a fake llama-server (streaming + planner JSON) and screenshots via PrintWindow with the window created `focus=False`; not yet tried with the real model.
 
 ## Inkling Code (2026-12-24)
 
-- `inkling_code.py` + `inkling-code.bat`: a small terminal coding agent on Inkling (imports `mino` for the server start/stop, `post_json` and `ANSWER_MARKER`, but has its own short system prompt). Ollama was asked about first; it can't load Inkling.
+- `inkling_code.py` + `inkling-code.bat`: a small terminal coding agent on Inkling (imports `inkling_chat` for the server start/stop, `post_json` and `ANSWER_MARKER`, but has its own short system prompt). Ollama was asked about first; it can't load Inkling.
 - Each step is one `/completion` call with a `json_schema`: an `anyOf` with one shape per tool (`additionalProperties: false`, fields in a fixed order). The first version had one flat schema with all fields optional, and Inkling put edit's old text in `text` every time, so edits never matched; the per-tool shapes fixed that.
 - `edit` also matches loosely (ignores indentation and copied line numbers) when the exact text isn't found, and only if it matches one place.
 - Context 8192: before each step the prompt is measured with `/tokenize`; the oldest tool results (beyond the newest 2) are cut to their first line, then the oldest turns are dropped. Reply limit 1400 tokens per step.
@@ -55,18 +56,18 @@ Where the project stands and why it works this way. Start here in a new session.
 
 | File | Purpose |
 |---|---|
-| `mino.py` | Chat, memory, search, PDF reading, commands, safety rules |
-| `mino_ui.py` | Terminal look, input box, key reading |
-| `mino_improve.py` | `/improve` and `/undo` |
+| `inkling_chat.py` | Chat, memory, search, PDF reading, commands, safety rules |
+| `inkling_chat_ui.py` | Terminal look, input box, key reading |
+| `inkling_improve.py` | `/improve` and `/undo` |
 | `persona.json` | Personality and facts, which `/improve` can edit |
-| `tests/test_mino.py` | Decides whether a change survives |
+| `tests/test_inkling_chat.py` | Decides whether a change survives |
 
 ## Decisions and why
 
 - **Llama over Mistral:** Mistral 7B talked poorly and was slower in a same-questions comparison, so it was removed.
 - **Python controls saving and searching:** the models claimed to do those things without doing them, and invented versions.
 - **Facts are added only when asked about:** the model repeats anything in its system prompt.
-- **Safety rules live in `RULES` in `mino.py`:** `/improve` can't reach them.
+- **Safety rules live in `RULES` in `inkling_chat.py`:** `/improve` can't reach them.
 - **`/improve code` shows the diff before tests run:** tests execute the model's code, so nothing runs without a typed `y`.
 - **Code changes are one function at a time, from `EDITABLE`:** whole files are too big for the model.
 - **The model writes code in plain code blocks:** JSON mode returned nothing.
@@ -90,20 +91,20 @@ Where the project stands and why it works this way. Start here in a new session.
 - Tavily has never been tested live, because no key has been added yet. Add one with `/key`, then try a real datasheet search.
 - Windows Terminal and very narrow windows are untested.
 - A real clipboard paste hasn't been checked in a real console.
-- `command_improve_code` in `mino.py` is an unused function from an approved change. It's harmless.
+- `command_improve_code` in `inkling_chat.py` is an unused function from an approved change. It's harmless.
 - `/count`, if added by the model, tends to use `memory.recent()`, which stops at 50.
 - Retest `/improve code` and the maths-formula trial on Qwen3; both were limited by Llama 3.1 before the switch.
 
 ## Saved chat (2026-11-14)
 
-- The last `MAX_HISTORY` (12) messages are saved in the `chat` table of `memory.db`, so Mino keeps the conversation after closing. Each answer reloads it first (`answer` in `mino.py`); that was for the desktop moose, now removed, and is harmless. `/clear` empties it. Made asked for this after Mino wrote ESP32 code without knowing the board from earlier messages.
+- The last `MAX_HISTORY` (12) messages are saved in the `chat` table of `memory.db`, so Mino keeps the conversation after closing. Each answer reloads it first (`answer` in `inkling_chat.py`); that was for the desktop moose, now removed, and is harmless. `/clear` empties it. Made asked for this after Mino wrote ESP32 code without knowing the board from earlier messages.
 - Checked with the real model across a simulated restart: it remembered the ESP32, MicroPython and pin 34, and added `atten(ADC.ATTN_11DB)`.
 - Plain numbers from the planning step (Qwen sometimes "calculates" `1 = 1`) are no longer shown as sums.
 
 ## Settings and /think (2026-11-14)
 
 - `Modelfile` uses Qwen3's recommended non-thinking settings (temperature 0.7, top_p 0.8, top_k 20, min_p 0) instead of Llama's temperature 0.3. On the 5 benchmark questions answers were about the same as before, not better; kept because they're the maker's recommendation.
-- `/think question` turns Qwen3's thinking on for one answer, with its thinking settings (`THINK_REQUEST` in `mino.py`). The thinking text arrives in a separate field, so it never shows. Benchmark: it fixed the `x = 5` question, where normal mode invented a missing semicolon or brace, but took 4-10 minutes per answer (is_prime 620 s, divider 536 s, Arduino sketch 473 s). The Arduino sketch was still buggy in every mode (normal mode toggles on press and release; thinking mode auto-repeats while held). So /think is for when waiting is fine, not a fix for code quality.
+- `/think question` turns Qwen3's thinking on for one answer, with its thinking settings (`THINK_REQUEST` in `inkling_chat.py`). The thinking text arrives in a separate field, so it never shows. Benchmark: it fixed the `x = 5` question, where normal mode invented a missing semicolon or brace, but took 4-10 minutes per answer (is_prime 620 s, divider 536 s, Arduino sketch 473 s). The Arduino sketch was still buggy in every mode (normal mode toggles on press and release; thinking mode auto-repeats while held). So /think is for when waiting is fine, not a fix for code quality.
 - Both modes now correctly say `if (digitalRead(2)=HIGH)` doesn't compile; Llama never did.
 - Fine-tuning was ruled out again: no NVIDIA GPU, and amateur fine-tunes make a model worse at general questions.
 
