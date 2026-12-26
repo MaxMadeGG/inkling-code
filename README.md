@@ -51,6 +51,7 @@ You can type while Inkling works. Enter sends the message, and Inkling sees it a
 | `/search` | Turn web search on, so Inkling can look things up online. Use it again to turn it off. `/search your question` turns it on and asks the question |
 | `/context` | Show how full Inkling's memory is |
 | `/files` | Show the top of this folder |
+| `/note` | Show Inkling's notes for this folder; `/note TEXT` adds one, `/note clear` empties them. Inkling also takes its own notes and sees them in every session |
 | `/cd PATH` | Work in another folder |
 | `/exit` | Quit |
 
