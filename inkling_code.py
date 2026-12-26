@@ -1,7 +1,7 @@
 """Inkling Code: a small coding agent in the terminal, running on the local Inkling 2 Mini.
 
 Type `inkling-code` in a project folder and give it a task. Each step, Inkling picks one tool
-(list, read, search, edit, write, run, done) as JSON. Edits and commands wait for a yes first.
+(list, read, search, edit, write, append, run, done) as JSON. Edits and commands wait for a yes first.
 The context is only 8192 tokens, so old tool output is cut down as the session grows.
 """
 
@@ -53,6 +53,7 @@ FIELDS = {  # each tool's own fields, in the order Inkling writes them
     "search": {"pattern": {"type": "string"}, "path": {"type": "string"}},
     "edit": {"path": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}},
     "write": {"path": {"type": "string"}, "content": {"type": "string"}},
+    "append": {"path": {"type": "string"}, "content": {"type": "string"}},
     "run": {"command": {"type": "string"}},
     "web": {"query": {"type": "string"}},  # only while /search is on
     "done": {"text": {"type": "string"}},
@@ -79,6 +80,8 @@ Tools and their fields:
   To find files by name, use list with a pattern instead.
 - edit: path, old, new. Replaces old with new. old must be exact text from the file, found once, without line numbers.
 - write: path, content. Creates a file, or replaces a whole file.
+- append: path, content. Adds content to the end of a file (makes it if missing).
+  For a long new file: write the first part, then append the rest in more steps.
 - run: command (Windows cmd). For tests, builds, git, running scripts.
 {web}
 - done: text. Your answer to the user. Ends your turn. Use it to ask a question too.
@@ -553,6 +556,29 @@ def tool_write(step, session):
     return f"Wrote {show_path(path)} ({len(content.splitlines())} lines)."
 
 
+def tool_append(step, session):
+    path = resolve(step.get("path"))
+    content = step.get("content") or ""
+    if not content.strip():
+        return "Error: content was empty. Put the text to add at the end of the file in content."
+    if path.is_file() and path.stat().st_size > MAX_FILE_BYTES:
+        return f"Error: {show_path(path)} is too big to change."
+    before = read_text(path) if path.is_file() else ""
+    joint = "\n" if before and not before.endswith("\n") else ""
+    after = before + joint + content
+    show_diff(path, before, after, "Append" if path.exists() else "New file")
+    answer = session.confirm("Add this to the file?")
+    if answer is not True:
+        return answer
+    if (read_text(path) if path.is_file() else "") != before:  # an /undo typed just before the question
+        return "Error: the file changed in the meantime. Read it again."
+    UNDO.append((path, before if path.is_file() else None))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(after, encoding="utf-8", newline="")
+    added = len(content.splitlines())
+    return f"Added {added} line{'' if added == 1 else 's'} to the end of {show_path(path)} (now {len(after.splitlines())} lines)."
+
+
 def tool_web(step, session):
     query = (step.get("query") or "").strip()
     if not session.web:
@@ -863,7 +889,7 @@ def describe(step):
         return f"{BOLD}Search the web{RESET} for \"{step.get('query')}\""
     if tool == "run":
         return f"{BOLD}Run{RESET} {step.get('command') or ''}"
-    return f"{BOLD}{'Edit' if tool == 'edit' else 'Write'}{RESET} {path}"
+    return f"{BOLD}{ {'edit': 'Edit', 'append': 'Add to'}.get(tool, 'Write') }{RESET} {path}"
 
 
 def summary(tool, result):
@@ -893,6 +919,8 @@ def run_tool(tool, step, session):
         return tool_edit(step, session)
     if tool == "write":
         return tool_write(step, session)
+    if tool == "append":
+        return tool_append(step, session)
     if tool == "web":
         return tool_web(step, session)
     if tool == "run":
@@ -1034,6 +1062,23 @@ def start_and_return(result, start):
     return result.get("process")
 
 
+@contextlib.contextmanager
+def no_quick_edit():
+    """While a task runs, a click in the window must not start a text selection: that pauses every
+    print, so Inkling looked stuck on "Reading..." for 14 minutes. Selecting works again at the prompt."""
+    kernel32 = ctypes.windll.kernel32 if sys.platform == "win32" else None
+    handle = kernel32.GetStdHandle(-10) if kernel32 else None
+    mode = ctypes.c_uint32()
+    changed = bool(kernel32 and kernel32.GetConsoleMode(handle, ctypes.byref(mode)) and mode.value & 0x0040)
+    if changed:  # 0x0040 = quick edit, 0x0080 = extended flags (needed to change it)
+        kernel32.SetConsoleMode(handle, (mode.value & ~0x0040) | 0x0080)
+    try:
+        yield
+    finally:
+        if changed:
+            kernel32.SetConsoleMode(handle, mode.value | 0x0080)
+
+
 def main():
     os.system("")  # turns on colours in the Windows console
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1056,7 +1101,8 @@ def main():
                     break
                 continue
             try:
-                session.task(text)
+                with no_quick_edit():
+                    session.task(text)
             except (KeyboardInterrupt, Leave):
                 print(f"\n{YELLOW}Stopped.{RESET}")
                 TYPED.stopped()
